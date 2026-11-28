@@ -473,7 +473,6 @@
     } else {
       h += '<div class="win"><div class="ic no">✕</div><h1>' + esc(mine.team) + ' pulled out</h1><p>Your slot went to the next team.</p></div>';
     }
-    if (['confirmed', 'waiting', 'pending'].indexOf(mine.status) >= 0 && mine.open) h += '<button class="link" id="out">Withdraw my team</button>';
     h += '<div style="height:12px"></div>' + contact(ev);
     if (ev.open) h += '<button class="btn ghost small" id="another" style="margin-bottom:12px">Register another team</button>';
     h += prizeCard(ev) + teamList(ev, mine.session || 1);
@@ -489,11 +488,6 @@
     }
     var ed = $('#edit');
     if (ed) ed.addEventListener('click', function () { form(ev, mine); });
-    var out = $('#out');
-    if (out) out.addEventListener('click', function () {
-      if (!confirm('Withdraw ' + mine.team + ' from ' + ev.title + '? Your slot goes to the next team.')) return;
-      call('reg_withdraw', { p_token: mine.token }).then(function () { load(ev.code, mine.token); }, function (e) { alert(says(e)); });
-    });
     var an = $('#another');
     if (an) an.addEventListener('click', function () { forget(ev.code); pick = 0; form(ev, null); });
     if (mine.status === 'pending' || mine.status === 'waiting') {
