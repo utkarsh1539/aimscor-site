@@ -78,9 +78,7 @@
     return ({
       not_found: 'This link is not right. Ask the organiser to send it again.',
       closed: 'Registration is closed.',
-      phone_limit: 'This WhatsApp number already registered a team. To register another team, ask the organiser.',
-      invite_missing: 'This registration needs your team\u2019s own link. Ask the organiser to send you one.',
-      invite_used: 'This link was already used by another team. Ask the organiser for your own link.',
+      phone_limit: 'This WhatsApp number has already registered 2 teams.',
       too_many: 'Too many tries. Wait a few minutes and try again.',
       team_name: 'Write your team name (up to 30 letters).',
       tag: 'The tag can be up to 6 letters.',
@@ -408,14 +406,13 @@
           drops: drops,
           proofs: proofs,
           session: cur,
-          invite: invite || undefined,
         };
         if (DEMO && logoPath) p.logo = logoPath;
         return mine ? call('reg_edit', { p_token: mine.token, p: p }) : call('reg_submit', { p_code: ev.code, p: p });
       }).then(function (r) {
         var token = mine ? mine.token : r.token;
         remember(ev.code, token);
-        history.replaceState(null, '', '?e=' + encodeURIComponent(ev.code) + (invite ? '&i=' + encodeURIComponent(invite) : ''));
+        history.replaceState(null, '', '?e=' + encodeURIComponent(ev.code));
         return load(ev.code, token);
       }).catch(function (err) {
         go.disabled = false;
@@ -478,6 +475,7 @@
     }
     if (['confirmed', 'waiting', 'pending'].indexOf(mine.status) >= 0 && mine.open) h += '<button class="link" id="out">Withdraw my team</button>';
     h += '<div style="height:12px"></div>' + contact(ev);
+    if (ev.open) h += '<button class="btn ghost small" id="another" style="margin-bottom:12px">Register another team</button>';
     h += prizeCard(ev) + teamList(ev, mine.session || 1);
     h += '<a class="ad" href="https://play.google.com/store/apps/details?id=com.aimscor.app" rel="noopener">Organiser? Make points tables &amp; posters in seconds with <b>AimScor</b></a>';
     app.innerHTML = h;
@@ -496,6 +494,8 @@
       if (!confirm('Withdraw ' + mine.team + ' from ' + ev.title + '? Your slot goes to the next team.')) return;
       call('reg_withdraw', { p_token: mine.token }).then(function () { load(ev.code, mine.token); }, function (e) { alert(says(e)); });
     });
+    var an = $('#another');
+    if (an) an.addEventListener('click', function () { forget(ev.code); pick = 0; form(ev, null); });
     if (mine.status === 'pending' || mine.status === 'waiting') {
       timer = setInterval(function () {
         call('reg_mine', { p_token: mine.token }).then(function (m) { if (m && m.status !== mine.status) load(ev.code, mine.token); });
@@ -503,22 +503,9 @@
     }
   }
 
-  function blocked(ev, msg) {
-    app.innerHTML = hero(ev, 0) + '<div class="win"><div class="ic no">\u2715</div><h1>' + esc(msg) + '</h1><p>Each team gets its own registration link from the organiser. A link works for one team only.</p></div>' + schedule(ev) + contact(ev);
-  }
-
   function load(code, token) {
     return call('reg_public', { p_code: code }).then(function (ev) {
       if (!ev) throw new Error('not_found');
-      if (!token && ev.invite_only) {
-        // One-time links: this team's own link, not used by another team yet.
-        if (!invite) return blocked(ev, says('invite_missing'));
-        return call('reg_invite_state', { p_code: code, p_invite: invite }).then(function (st) {
-          if (!st || st.state === 'missing') return blocked(ev, 'This link is not right. Ask the organiser for your team\u2019s own link.');
-          if (st.state === 'used') return blocked(ev, says('invite_used'));
-          return form(ev, null);
-        });
-      }
       if (!token) return form(ev, null);
       return call('reg_mine', { p_token: token }).then(function (m) {
         if (!m || m.code !== ev.code) { forget(code); return form(ev, null); }
@@ -534,9 +521,6 @@
 
   var code = (Q.get('e') || '').trim().toLowerCase();
   var token = Q.get('t');
-  // A one-time link (?i=…) is kept with the event, so reopening it later still shows this team's page.
-  var invite = (Q.get('i') || '').trim();
-  try { if (invite && code) localStorage.setItem(STORE + 'inv-' + code, invite); else if (code) invite = localStorage.getItem(STORE + 'inv-' + code) || ''; } catch (e) { /* private mode */ }
   if (token && !code) {
     call('reg_mine', { p_token: token }).then(function (m) {
       if (!m) throw new Error('not_found');
@@ -562,7 +546,7 @@
           first_slot: 3, last_slot: 25, match_at: new Date(Date.now() + 26 * 3600e3).toISOString(), closes_at: new Date(Date.now() + 25 * 3600e3).toISOString(),
           prize: null, prize_total: 150000, prize_currency: 'INR', opened: true, opens_at: null,
           prize_splits: [{ place: '1st', amount: 50000 }, { place: '2nd', amount: 30000 }, { place: '3rd', amount: 20000 }, { place: 'MVP', amount: 5000 }],
-          description: 'Daily BGMI scrims · T2 and T3 teams welcome', card: 'prize', invite_only: !!Q.get('i'),
+          description: 'Daily BGMI scrims · T2 and T3 teams welcome', card: 'prize',
           matches: [
             { map: 'erangel', idp: new Date(Date.now() + 25.9 * 3600e3).toISOString(), start: new Date(Date.now() + 26 * 3600e3).toISOString() },
             { map: 'miramar', idp: new Date(Date.now() + 26.4 * 3600e3).toISOString(), start: new Date(Date.now() + 26.5 * 3600e3).toISOString() },
@@ -578,7 +562,7 @@
             { id: 'uid', kind: 'ingame', title: 'Captain\u2019s in-game ID', link: '', proof: 'text' },
             { id: 'yt', kind: 'youtube', title: 'Subscribe on YouTube', link: 'youtube.com/@panic', proof: 'tick' },
           ],
-          notes: '1. Emulators not allowed.\n2. Room ID comes 15 minutes before the match.\n3. Teaming = ban.', open: true, ask_logo: true, ask_players: 5, maps: ['erangel', 'miramar', 'rondo'], unique_drops: true, auto_confirm: true,
+          notes: '1. Emulators not allowed.\n2. Room ID comes 15 minutes before the match.\n3. Teaming = ban.', open: true, ask_logo: true, ask_players: 5, maps: ['erangel', 'miramar', 'rondo'], unique_drops: true, auto_confirm: Q.get('auto') !== '0',
           teams: names.map(function (n, i) { return { session: 1, slot: i + 3, team: n, tag: initials(n), logo: null }; }),
           taken: [{ map: 'erangel', place: 'Pochinki', slot: 3 }, { map: 'erangel', place: 'Rozhok', slot: 5 }, { map: 'erangel', place: 'Yasnaya Polyana', slot: 9 },
             { map: 'miramar', place: 'Pecado', slot: 3 }, { map: 'rondo', place: 'Stadium', slot: 7 }],
@@ -591,12 +575,12 @@
         if (fn === 'reg_public') return done(D.ev);
         if (fn === 'reg_submit' || fn === 'reg_edit') {
           var p = args.p;
-          D.mine = Object.assign({ code: 'demo', status: 'confirmed', slot: D.mine ? D.mine.slot : 21, group_link: 'https://chat.whatsapp.com/KbR4RXEnJvZBFUcNtLNbgn', open: true }, p);
-          if (fn === 'reg_submit') D.ev.teams.push({ session: p.session, slot: 21, team: p.team, tag: p.tag, logo: p.logo });
-          return done({ token: 'demo', status: 'confirmed', slot: 21 });
+          var ok = D.ev.auto_confirm;
+          D.mine = Object.assign({ code: 'demo', status: ok ? 'confirmed' : 'pending', slot: ok ? (D.mine ? D.mine.slot : 21) : null, group_link: 'https://chat.whatsapp.com/KbR4RXEnJvZBFUcNtLNbgn', open: true }, p);
+          if (fn === 'reg_submit' && ok) D.ev.teams.push({ session: p.session, slot: 21, team: p.team, tag: p.tag, logo: p.logo });
+          return done({ token: 'demo', status: D.mine.status, slot: D.mine.slot });
         }
         if (fn === 'reg_mine') return done(D.mine);
-        if (fn === 'reg_invite_state') return done({ state: args.p_invite === 'used' ? 'used' : 'ok' });
         if (fn === 'reg_withdraw') { D.mine.status = 'withdrawn'; return done(D.mine); }
         fail(new Error('not_found'));
       }, 250);
