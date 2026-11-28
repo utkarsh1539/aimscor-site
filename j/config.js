@@ -1,0 +1,1 @@
+window.AIMSCOR_CLOUD = {"url":"https://lyorocqmugcodishaejh.supabase.co","key":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx5b3JvY3FtdWdjb2Rpc2hhZWpoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIzMzEyOTksImV4cCI6MjEwNzkwNzI5OX0.bEdyOZz_DE6yfZYsN7Ndr54ZoDXE81zRWJ-pXqbakMk"};
