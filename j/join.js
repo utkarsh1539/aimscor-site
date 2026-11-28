@@ -49,9 +49,28 @@
   function recall(code) { try { return localStorage.getItem(STORE + code); } catch (e) { return null; } }
   function forget(code) { try { localStorage.removeItem(STORE + code); } catch (e) { /* private mode */ } }
 
+  var CUR = { INR: '\u20b9', USD: '$', EUR: '\u20ac', GBP: '\u00a3', PKR: 'Rs ', BDT: '\u09f3', NPR: 'Rs ', AED: 'AED ', IDR: 'Rp ', PHP: '\u20b1', MYR: 'RM ' };
+  function money(n, cur) {
+    if (n == null || n === '') return '';
+    var c = cur || 'INR';
+    return (CUR[c] || c + ' ') + Number(n).toLocaleString(c === 'INR' ? 'en-IN' : 'en-US');
+  }
+  // Sessions: lobbies at different times, each with the same slots. An event without them is one session.
+  function sessionsOf(ev) {
+    return ev.sessions && ev.sessions.length ? ev.sessions : [{ n: 1, name: 'Session 1', at: ev.match_at, open: ev.open, confirmed: ev.teams.length, waiting: ev.waiting || 0 }];
+  }
+  function sess(ev, n) { var l = sessionsOf(ev); return l.filter(function (x) { return x.n === n; })[0] || l[0]; }
+  function multi(ev) { return sessionsOf(ev).length > 1; }
+  var pick = 0; // the session the team chose (0 = not yet)
+
   // What went wrong, in words a team understands.
-  function says(err) {
+  function says(err, ev) {
     var m = String((err && err.message) || err || '');
+    if (m.indexOf('task:') === 0) {
+      var t = ((ev && ev.tasks) || []).filter(function (x) { return x.id === m.slice(5); })[0];
+      return 'Finish this entry task first: ' + (t ? t.title : 'the task') + '.';
+    }
+    if (m === 'session') return 'Pick a session first.';
     if (m.indexOf('drop_taken:') === 0) {
       var p = m.split(':');
       return p.slice(2).join(':') + ' on ' + mapName(p[1]) + ' was just taken by another team. Pick another spot.';
@@ -89,59 +108,110 @@
     }, function () { throw new Error('offline'); });
   }
 
-  // A picked picture, cut square and made small (256 px), uploaded to the event's folder. Returns its path.
-  function uploadLogo(file, eventId) {
+  // A picked picture made small (a square 256 px logo, or a screenshot up to `size` px wide), uploaded to the
+  // event's folder in `bucket`. Returns its path.
+  function uploadPic(file, bucket, eventId, size, square) {
     return new Promise(function (done, fail) {
       var img = new Image();
       img.onload = function () {
-        var s = Math.min(img.width, img.height), c = document.createElement('canvas');
-        c.width = c.height = 256;
-        c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 256, 256);
+        var c = document.createElement('canvas'), g = c.getContext('2d');
+        if (square) {
+          var s = Math.min(img.width, img.height);
+          c.width = c.height = size;
+          g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+        } else {
+          var k = Math.min(1, size / img.width);
+          c.width = Math.round(img.width * k);
+          c.height = Math.round(img.height * k);
+          g.drawImage(img, 0, 0, c.width, c.height);
+        }
         URL.revokeObjectURL(img.src);
         c.toBlob(function (blob) {
           if (!blob) return fail(new Error('logo'));
           var path = eventId + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.jpg';
-          if (DEMO) return done(URL.createObjectURL(blob));
-          fetch(CLOUD.url + '/storage/v1/object/reg-logos/' + path, {
+          if (DEMO) return done(bucket === 'reg-logos' ? URL.createObjectURL(blob) : path);
+          fetch(CLOUD.url + '/storage/v1/object/' + bucket + '/' + path, {
             method: 'POST',
             headers: { apikey: CLOUD.key, Authorization: 'Bearer ' + CLOUD.key, 'Content-Type': 'image/jpeg' },
             body: blob,
           }).then(function (r) { if (r.ok) done(path); else fail(new Error('logo')); }, function () { fail(new Error('offline')); });
-        }, 'image/jpeg', 0.85);
+        }, 'image/jpeg', square ? 0.85 : 0.8);
       };
       img.onerror = function () { fail(new Error('logo')); };
       img.src = URL.createObjectURL(file);
     });
   }
+  function uploadLogo(file, eventId) { return uploadPic(file, 'reg-logos', eventId, 256, true); }
 
   // ------------------------------------------------------------ pages
 
-  function hero(ev) {
-    var cap = ev.last_slot - ev.first_slot + 1, n = ev.teams.length, free = Math.max(0, cap - n);
+  function hero(ev, n) {
+    var cap = ev.last_slot - ev.first_slot + 1;
+    var many = multi(ev) && !n;
+    var se = sess(ev, n || 1);
+    var got = many ? 0 : se.confirmed, free = Math.max(0, cap - got);
     var dots = '';
     var shown = Math.min(cap, 32);
-    for (var i = 0; i < shown; i++) dots += '<i class="' + (i < Math.round((n / cap) * shown) ? 'f' : '') + '"></i>';
-    var closes = left(ev.closes_at);
+    if (!many) for (var i = 0; i < shown; i++) dots += '<i class="' + (i < Math.round((got / cap) * shown) ? 'f' : '') + '"></i>';
+    var at = multi(ev) ? se.at : ev.match_at;
+    var closes = left(multi(ev) && n ? se.at : ev.closes_at);
+    var prize = ev.prize_total ? money(ev.prize_total, ev.prize_currency) : ev.prize;
+    var state;
+    if (ev.opened === false) state = '<b>Opens ' + esc(when(ev.opens_at)) + '</b>' + (left(ev.opens_at) ? ' · in ' + esc(left(ev.opens_at)) : '');
+    else if (!ev.open || (n && !se.open)) state = '<b>Registration is closed</b>';
+    else if (many) state = '<b>' + sessionsOf(ev).length + ' sessions</b> · ' + cap + ' slots each · pick yours below';
+    else state = (free ? '<b>' + free + '</b> slot' + (free === 1 ? '' : 's') + ' left' : '<b>Full</b> · new teams join the waiting list') + (closes ? ' · closes in ' + esc(closes) : '');
     return '<section class="hero"><h1>' + esc(ev.title) + '</h1>' +
       '<div class="by">' + esc([ev.org && 'by ' + ev.org, ev.game, ev.team_size === 4 ? 'Squad' : ev.team_size === 2 ? 'Duo' : ev.team_size === 1 ? 'Solo' : ''].filter(Boolean).join(' · ')) + '</div>' +
+      (ev.description ? '<div class="desc">' + esc(ev.description) + '</div>' : '') +
       '<div class="meta">' +
-      (ev.match_at ? '<div><div class="x">Match</div><div class="y">' + esc(when(ev.match_at)) + '</div></div>' : '') +
-      (ev.prize ? '<div><div class="x">Prize pool</div><div class="y">' + esc(ev.prize) + '</div></div>' : '') +
+      (at && !many ? '<div><div class="x">' + (multi(ev) ? esc(se.name) : 'Match') + '</div><div class="y">' + esc(when(at)) + '</div></div>' : '') +
+      (prize ? '<div><div class="x">Prize pool</div><div class="y">' + esc(prize) + '</div></div>' : '') +
       '</div>' +
-      '<div class="dots">' + dots + '</div>' +
-      '<div class="left">' + (ev.open ? (free ? '<b>' + free + '</b> slot' + (free === 1 ? '' : 's') + ' left' : '<b>Full</b> · new teams join the waiting list') +
-        (closes ? ' · closes in ' + esc(closes) : '') : '<b>Registration is closed</b>') + '</div>' +
+      (dots ? '<div class="dots">' + dots + '</div>' : '<div style="height:10px"></div>') +
+      '<div class="left">' + state + '</div>' +
       '</section>';
   }
 
-  function teamList(ev) {
-    if (!ev.teams.length) return '';
-    var more = ev.teams.length > 8;
-    return '<section class="card"><h2>Teams in <span>' + ev.teams.length + ' of ' + (ev.last_slot - ev.first_slot + 1) + '</span></h2><div class="teams' + (more ? ' few' : '') + '">' +
-      ev.teams.map(function (t) {
+  // How the prize pool is shared out (1st, 2nd …), when the organiser set it.
+  function prizeCard(ev) {
+    var sp = (ev.prize_splits || []).filter(function (x) { return x && x.place; });
+    if (!sp.length) return '';
+    return '<section class="card"><h2>Prize pool <span>' + esc(money(ev.prize_total, ev.prize_currency)) + '</span></h2><div class="prizes">' +
+      sp.map(function (x, i) {
+        return '<div class="pz' + (i < 3 ? ' top' + i : '') + '"><span>' + esc(x.place) + '</span><b>' + esc(x.amount != null && x.amount !== '' ? money(x.amount, ev.prize_currency) : '—') + '</b></div>';
+      }).join('') + '</div></section>';
+  }
+
+  function rules(ev) {
+    return ev.notes ? '<section class="card"><h2>Rules</h2><div style="white-space:pre-wrap;color:var(--soft);font-size:13.5px">' + esc(ev.notes) + '</div></section>' : '';
+  }
+
+  // Several sessions: the team picks one first (each shows its time and the slots left).
+  function sessionPicker(ev, error) {
+    var cap = ev.last_slot - ev.first_slot + 1;
+    var h = hero(ev, 0);
+    if (error) h += '<div class="err">' + esc(error) + '</div>';
+    h += '<section class="card"><h2>Pick your session</h2><div class="sessions">' + sessionsOf(ev).map(function (x) {
+      var free = Math.max(0, cap - x.confirmed);
+      var sub = !x.open ? 'Closed' : free ? free + ' slot' + (free === 1 ? '' : 's') + ' left' : 'Full · waiting list';
+      return '<button type="button" class="ses" data-n="' + x.n + '"' + (x.open ? '' : ' disabled') + '><b>' + esc(x.name) + '</b><span>' + esc(when(x.at)) + '</span><small>' + esc(sub) + '</small></button>';
+    }).join('') + '</div></section>';
+    h += prizeCard(ev) + rules(ev) + contact(ev);
+    app.innerHTML = h;
+    window.scrollTo(0, 0);
+    $$('.ses').forEach(function (b) { b.addEventListener('click', function () { pick = Number(this.dataset.n); form(ev, null); }); });
+  }
+
+  function teamList(ev, n) {
+    var list = multi(ev) && n ? ev.teams.filter(function (t) { return (t.session || 1) === n; }) : ev.teams;
+    if (!list.length || (multi(ev) && !n)) return '';
+    var more = list.length > 8;
+    return '<section class="card"><h2>Teams in' + (multi(ev) ? ' · ' + esc(sess(ev, n).name) : '') + ' <span>' + list.length + ' of ' + (ev.last_slot - ev.first_slot + 1) + '</span></h2><div class="teams' + (more ? ' few' : '') + '">' +
+      list.map(function (t) {
         var u = logoUrl(t.logo);
         return '<div class="t"><div class="s">' + pad(t.slot) + '</div><div class="lg">' + (u ? '<img alt="" src="' + esc(u) + '">' : esc(t.tag || initials(t.team))) + '</div><div class="n">' + esc(t.team) + '</div></div>';
-      }).join('') + '</div>' + (more ? '<button class="btn ghost small" style="margin-top:8px" onclick="this.previousSibling.classList.remove(\'few\');this.remove()">Show all ' + ev.teams.length + ' teams</button>' : '') + '</section>';
+      }).join('') + '</div>' + (more ? '<button class="btn ghost small" style="margin-top:8px" onclick="this.previousSibling.classList.remove(\'few\');this.remove()">Show all ' + list.length + ' teams</button>' : '') + '</section>';
   }
 
   function contact(ev) {
@@ -151,9 +221,11 @@
 
   // The form: new team, or a team changing its details (mine).
   function form(ev, mine, error) {
+    if (multi(ev) && !mine && !pick && ev.open) return sessionPicker(ev, error);
+    var cur = mine ? mine.session || 1 : pick || 1;
     var own = (mine && mine.drops) || {};
     var taken = {};
-    (ev.taken || []).forEach(function (t) {
+    (ev.taken || []).filter(function (t) { return (t.session || 1) === cur; }).forEach(function (t) {
       if (own[t.map] && String(own[t.map]).toLowerCase() === String(t.place).toLowerCase()) return;
       taken[t.map + '|' + String(t.place).toLowerCase()] = t.slot;
     });
@@ -161,9 +233,13 @@
     var cc = phone.indexOf('+') === 0 ? (phone.match(/^\+(91|92|880|977|94|971|966|974|60|62|63|65|1|44)/) || [])[0] || '+91' : '+91';
     var num = phone.indexOf(cc) === 0 ? phone.slice(cc.length) : phone;
     var players = (mine && mine.players) || [];
-    var h = hero(ev);
+    var h = hero(ev, multi(ev) ? cur : 1);
     if (error) h += '<div class="err">' + esc(error) + '</div>';
-    if (!ev.open && !mine) { app.innerHTML = h + contact(ev) + teamList(ev); return; }
+    if (!ev.open && !mine) { app.innerHTML = h + prizeCard(ev) + rules(ev) + contact(ev) + teamList(ev, cur); return; }
+    if (multi(ev)) {
+      var se = sess(ev, cur);
+      h += '<div class="chosen"><div><b>' + esc(se.name) + '</b> · ' + esc(when(se.at)) + '</div>' + (mine ? '' : '<button type="button" class="link" id="other" style="margin:0;color:var(--act)">Change</button>') + '</div>';
+    }
     h += '<form id="f" novalidate>';
     h += '<section class="card"><h2>Team</h2>';
     if (ev.ask_logo) {
@@ -195,19 +271,47 @@
         return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-place="' + esc(p) + '"' + (t != null ? ' disabled' : '') + '>' + esc(p) + (t != null ? '<small>slot ' + pad(t) + '</small>' : '') + '</button>';
       }).join('') + '</div></section>';
     });
-    if (ev.notes) h += '<section class="card"><h2>Rules</h2><div style="white-space:pre-wrap;color:var(--soft);font-size:13.5px">' + esc(ev.notes) + '</div></section>';
+    var proofs = (mine && mine.proofs) || {};
+    (ev.tasks || []).forEach(function (t, i) {
+      var v = proofs[t.id] || '';
+      h += '<section class="card task" data-id="' + esc(t.id) + '" data-proof="' + esc(t.proof) + '"><h2>Entry task ' + (i + 1) + ' <span>must do</span></h2>' +
+        '<div style="font-size:15px;font-weight:600;margin:-4px 0 10px">' + esc(t.title) + '</div>';
+      if (t.link) h += '<a class="btn ghost small" style="margin-bottom:10px" target="_blank" rel="noopener" href="' + esc(/^https?:/i.test(t.link) ? t.link : 'https://' + t.link) + '">Open ' + esc(t.link.replace(/^https?:\/\//i, '').slice(0, 40)) + '</a>';
+      if (t.proof === 'tick') h += '<label class="tick"><input type="checkbox" class="pf"' + (v === 'true' ? ' checked' : '') + '> I did it</label>';
+      else if (t.proof === 'screenshot') h += '<label class="shot" data-path="' + esc(v) + '">' + (v ? '\u2713 Screenshot added · tap to change' : '+ Add a screenshot as proof') + '<input type="file" accept="image/*" class="pf-file" hidden></label>';
+      else h += '<input class="pf" maxlength="100" autocomplete="off" placeholder="' + esc(t.kind === 'ingame' ? 'In-game ID' : 'Your answer') + '" value="' + esc(v) + '">';
+      h += '</section>';
+    });
+    h += prizeCard(ev) + rules(ev);
     h += '<button class="btn" id="go" type="submit">' + (mine ? 'Save changes' : 'Register team') + '</button>';
     if (mine) h += '<button class="link" type="button" id="cancel" style="color:var(--mu)">Cancel</button>';
     h += '</form>';
-    h += '<div style="height:12px"></div>' + contact(ev) + teamList(ev);
+    h += '<div style="height:12px"></div>' + contact(ev) + teamList(ev, cur);
     app.innerHTML = h;
     window.scrollTo(0, 0);
-    wire(ev, mine);
+    wire(ev, mine, cur);
   }
 
-  function wire(ev, mine) {
+  function wire(ev, mine, cur) {
     var logoPath = mine ? mine.logo : null;
     var picking = null;
+    var other = $('#other');
+    if (other) other.addEventListener('click', function () { pick = 0; form(ev, null); });
+    var shooting = [];
+    $$('.pf-file').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var file = this.files && this.files[0], box = this.parentNode;
+        if (!file) return;
+        box.firstChild.textContent = 'Uploading…';
+        shooting.push(uploadPic(file, 'reg-proofs', ev.id, 1280, false).then(function (path) {
+          box.dataset.path = path;
+          box.firstChild.textContent = '\u2713 Screenshot added · tap to change';
+        }, function (e) {
+          box.firstChild.textContent = '+ Add a screenshot as proof';
+          alert(says(e));
+        }));
+      });
+    });
     var tagTouched = Boolean(mine && mine.tag);
     $('#tag').addEventListener('input', function () { tagTouched = this.value.trim() !== ''; });
     $('#team').addEventListener('input', function () { if (!tagTouched) $('#tag').placeholder = initials(this.value) || 'Auto'; });
@@ -259,12 +363,22 @@
       $('#ph').classList.toggle('bad', digits.length < 8);
       if (digits.length < 8 && !bad) bad = 'phone';
       if (bad) { showErr(says(bad)); return; }
+      var proofs = {}, missing = null;
+      $$('.task').forEach(function (t) {
+        var kind = t.dataset.proof, v = '';
+        if (kind === 'tick') v = t.querySelector('.pf').checked ? 'true' : '';
+        else if (kind === 'screenshot') v = t.querySelector('.shot').dataset.path || '';
+        else v = t.querySelector('.pf').value.trim();
+        if (!v && !missing) missing = t.dataset.id;
+        proofs[t.dataset.id] = v;
+      });
+      if (missing) { showErr(says('task:' + missing, ev)); return; }
       var drops = {};
       $$('.chips').forEach(function (box) { var on = box.querySelector('.chip.on'); if (on) drops[box.dataset.map] = on.dataset.place; });
       var go = $('#go');
       go.disabled = true;
       go.textContent = 'Sending…';
-      Promise.resolve(picking).then(function () {
+      Promise.all([picking].concat(shooting)).then(function () {
         var p = {
           team: $('#team').value.trim(),
           tag: ($('#tag').value.trim() || initials($('#team').value)).slice(0, 6),
@@ -273,6 +387,8 @@
           logo: logoPath && !/^(blob:|data:)/.test(logoPath) ? logoPath : null,
           players: $$('.pl').map(function (x) { return x.value.trim(); }).filter(Boolean),
           drops: drops,
+          proofs: proofs,
+          session: cur,
         };
         if (DEMO && logoPath) p.logo = logoPath;
         return mine ? call('reg_edit', { p_token: mine.token, p: p }) : call('reg_submit', { p_code: ev.code, p: p });
@@ -284,8 +400,8 @@
       }).catch(function (err) {
         go.disabled = false;
         go.textContent = mine ? 'Save changes' : 'Register team';
-        showErr(says(err));
-        if (String(err.message).indexOf('drop_taken:') === 0) refreshTaken(ev, mine);
+        showErr(says(err, ev));
+        if (String(err.message).indexOf('drop_taken:') === 0) refreshTaken(ev, mine, cur);
       });
     });
   }
@@ -298,11 +414,11 @@
   }
 
   // Another team took a spot while this one was filling the form: grey it out, keep what was typed.
-  function refreshTaken(ev, mine) {
+  function refreshTaken(ev, mine, cur) {
     call('reg_public', { p_code: ev.code }).then(function (fresh) {
       if (!fresh) return;
       var own = (mine && mine.drops) || {};
-      (fresh.taken || []).forEach(function (t) {
+      (fresh.taken || []).filter(function (t) { return (t.session || 1) === (cur || 1); }).forEach(function (t) {
         if (own[t.map] && own[t.map].toLowerCase() === String(t.place).toLowerCase()) return;
         app.querySelectorAll('.chips[data-map="' + t.map + '"] .chip').forEach(function (c) {
           if (c.dataset.place.toLowerCase() === String(t.place).toLowerCase()) {
@@ -319,13 +435,15 @@
   function status(ev, mine) {
     clearInterval(timer);
     var drops = Object.keys(mine.drops || {}).map(function (k) { return mapName(k) + ' ' + mine.drops[k]; }).join(' · ');
+    var se = sess(ev, mine.session || 1);
+    var at = multi(ev) ? se.at : ev.match_at;
     var h = '';
     if (mine.status === 'confirmed') {
-      h += '<div class="win"><div class="ic ok">✓</div><h1>' + esc(mine.team) + ' is in!</h1><p>' + esc(ev.title) + (ev.match_at ? ' · ' + esc(when(ev.match_at)) : '') + '</p></div>';
+      h += '<div class="win"><div class="ic ok">✓</div><h1>' + esc(mine.team) + ' is in!</h1><p>' + esc(ev.title) + (multi(ev) ? ' · ' + esc(se.name) : '') + (at ? ' · ' + esc(when(at)) : '') + '</p></div>';
       h += '<section class="card center"><div style="font-size:12px;color:var(--mu)">Your slot</div><div class="slotbig">' + pad(mine.slot) + '</div>' +
         (drops ? '<div style="font-size:13px;color:var(--mu);margin-top:6px">' + esc(drops) + '</div>' : '') + '</section>';
       if (mine.group_link) h += '<a class="btn wa" href="' + esc(mine.group_link) + '" rel="noopener">Join the WhatsApp group</a>';
-      h += '<div class="btns">' + (ev.match_at ? '<a class="btn ghost" id="cal" target="_blank" rel="noopener">Add to calendar</a>' : '') + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
+      h += '<div class="btns">' + (at ? '<a class="btn ghost" id="cal" target="_blank" rel="noopener">Add to calendar</a>' : '') + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
     } else if (mine.status === 'waiting') {
       h += '<div class="win"><div class="ic wait">⏳</div><h1>You’re #' + esc(mine.position) + ' on the waiting list</h1><p>All slots are full. If a team pulls out, ' + esc(mine.team) + ' moves up by itself and this page shows your slot and the group link.</p></div>';
       h += '<div class="btns">' + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
@@ -340,13 +458,13 @@
     if (['confirmed', 'waiting', 'pending'].indexOf(mine.status) >= 0 && mine.open) h += '<button class="link" id="out">Withdraw my team</button>';
     h += '<div style="height:12px"></div>' + contact(ev);
     if (ev.open) h += '<button class="btn ghost small" id="another" style="margin-bottom:12px">Register another team</button>';
-    h += teamList(ev);
+    h += prizeCard(ev) + teamList(ev, mine.session || 1);
     h += '<a class="ad" href="https://play.google.com/store/apps/details?id=com.aimscor.app" rel="noopener">Organiser? Make points tables &amp; posters in seconds with <b>AimScor</b></a>';
     app.innerHTML = h;
     window.scrollTo(0, 0);
     var cal = $('#cal');
     if (cal) {
-      var start = new Date(ev.match_at), end = new Date(start.getTime() + 2 * 3600e3);
+      var start = new Date(at), end = new Date(start.getTime() + 2 * 3600e3);
       var f = function (d) { return d.toISOString().replace(/[-:]|\.\d{3}/g, ''); };
       cal.href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(ev.title + ' · slot ' + pad(mine.slot)) +
         '&dates=' + f(start) + '/' + f(end) + '&details=' + encodeURIComponent((ev.org ? 'By ' + ev.org + '\n' : '') + (mine.group_link || ''));
@@ -359,7 +477,7 @@
       call('reg_withdraw', { p_token: mine.token }).then(function () { load(ev.code, mine.token); }, function (e) { alert(says(e)); });
     });
     var an = $('#another');
-    if (an) an.addEventListener('click', function () { forget(ev.code); form(ev, null); });
+    if (an) an.addEventListener('click', function () { forget(ev.code); pick = 0; form(ev, null); });
     if (mine.status === 'pending' || mine.status === 'waiting') {
       timer = setInterval(function () {
         call('reg_mine', { p_token: mine.token }).then(function (m) { if (m && m.status !== mine.status) load(ev.code, mine.token); });
@@ -408,8 +526,21 @@
         ev: {
           id: 'demo', code: 'demo', title: '1-3PM Scrims', org: 'PANIC ESPORTS', contact: '+919812925831', game: 'BGMI', team_size: 4,
           first_slot: 3, last_slot: 25, match_at: new Date(Date.now() + 26 * 3600e3).toISOString(), closes_at: new Date(Date.now() + 25 * 3600e3).toISOString(),
-          prize: '₹2,000', notes: '', open: true, ask_logo: true, ask_players: 5, maps: ['erangel', 'miramar', 'rondo'], unique_drops: true, auto_confirm: true,
-          teams: names.map(function (n, i) { return { slot: i + 3, team: n, tag: initials(n), logo: null }; }),
+          prize: null, prize_total: 150000, prize_currency: 'INR', opened: true, opens_at: null,
+          prize_splits: [{ place: '1st', amount: 50000 }, { place: '2nd', amount: 30000 }, { place: '3rd', amount: 20000 }, { place: 'MVP', amount: 5000 }],
+          description: 'Daily BGMI scrims · T2 and T3 teams welcome', card: 'prize',
+          sessions: [
+            { n: 1, name: '3-4 PM', at: new Date(Date.now() + 26 * 3600e3).toISOString(), open: true, confirmed: 18, waiting: 0 },
+            { n: 2, name: '5-6 PM', at: new Date(Date.now() + 28 * 3600e3).toISOString(), open: true, confirmed: 25, waiting: 2 },
+            { n: 3, name: '8-9 PM', at: new Date(Date.now() + 31 * 3600e3).toISOString(), open: true, confirmed: 7, waiting: 0 },
+          ],
+          tasks: [
+            { id: 'ig', kind: 'instagram', title: 'Follow us on Instagram', link: 'instagram.com/panic.esports', proof: 'screenshot' },
+            { id: 'uid', kind: 'ingame', title: 'Captain\u2019s in-game ID', link: '', proof: 'text' },
+            { id: 'yt', kind: 'youtube', title: 'Subscribe on YouTube', link: 'youtube.com/@panic', proof: 'tick' },
+          ],
+          notes: '1. Emulators not allowed.\n2. Room ID comes 15 minutes before the match.\n3. Teaming = ban.', open: true, ask_logo: true, ask_players: 5, maps: ['erangel', 'miramar', 'rondo'], unique_drops: true, auto_confirm: true,
+          teams: names.map(function (n, i) { return { session: 1, slot: i + 3, team: n, tag: initials(n), logo: null }; }),
           taken: [{ map: 'erangel', place: 'Pochinki', slot: 3 }, { map: 'erangel', place: 'Rozhok', slot: 5 }, { map: 'erangel', place: 'Yasnaya Polyana', slot: 9 },
             { map: 'miramar', place: 'Pecado', slot: 3 }, { map: 'rondo', place: 'Stadium', slot: 7 }],
         },
@@ -422,7 +553,7 @@
         if (fn === 'reg_submit' || fn === 'reg_edit') {
           var p = args.p;
           D.mine = Object.assign({ code: 'demo', status: 'confirmed', slot: D.mine ? D.mine.slot : 21, group_link: 'https://chat.whatsapp.com/KbR4RXEnJvZBFUcNtLNbgn', open: true }, p);
-          if (fn === 'reg_submit') D.ev.teams.push({ slot: 21, team: p.team, tag: p.tag, logo: p.logo });
+          if (fn === 'reg_submit') D.ev.teams.push({ session: p.session, slot: 21, team: p.team, tag: p.tag, logo: p.logo });
           return done({ token: 'demo', status: 'confirmed', slot: 21 });
         }
         if (fn === 'reg_mine') return done(D.mine);
