@@ -78,7 +78,9 @@
     return ({
       not_found: 'This link is not right. Ask the organiser to send it again.',
       closed: 'Registration is closed.',
-      phone_limit: 'This WhatsApp number has already registered 2 teams.',
+      phone_limit: 'This WhatsApp number already registered a team. To register another team, ask the organiser.',
+      invite_missing: 'This registration needs your team\u2019s own link. Ask the organiser to send you one.',
+      invite_used: 'This link was already used by another team. Ask the organiser for your own link.',
       too_many: 'Too many tries. Wait a few minutes and try again.',
       team_name: 'Write your team name (up to 30 letters).',
       tag: 'The tag can be up to 6 letters.',
@@ -187,6 +189,23 @@
     return ev.notes ? '<section class="card"><h2>Rules</h2><div style="white-space:pre-wrap;color:var(--soft);font-size:13.5px">' + esc(ev.notes) + '</div></section>' : '';
   }
 
+  // The match schedule: map, when the room ID and password come (IDP), when the match starts.
+  function clockOf(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    return (d.getHours() % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + (d.getHours() < 12 ? 'AM' : 'PM');
+  }
+  var MAPN = { erangel: 'Erangel', miramar: 'Miramar', rondo: 'Rondo', sanhok: 'Sanhok', vikendi: 'Vikendi', livik: 'Livik', nusa: 'Nusa', karakin: 'Karakin' };
+  function schedule(ev) {
+    var ms = ev.matches || [];
+    if (!ms.length) return '';
+    var day = ms[0].start ? new Date(ms[0].start).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+    return '<section class="card"><h2>Schedule <span>' + esc(day) + '</span></h2><div class="sched">' + ms.map(function (m, i) {
+      return '<div class="sm"><div class="smn"><b>Match ' + (i + 1) + '</b><span>' + esc(MAPN[m.map] || m.map) + '</span></div>' +
+        '<div class="smt"><div><small>IDP at</small><b>' + esc(clockOf(m.idp) || '—') + '</b></div><div><small>Starts</small><b>' + esc(clockOf(m.start) || '—') + '</b></div></div></div>';
+    }).join('') + '</div></section>';
+  }
+
   // Several sessions: the team picks one first (each shows its time and the slots left).
   function sessionPicker(ev, error) {
     var cap = ev.last_slot - ev.first_slot + 1;
@@ -235,7 +254,7 @@
     var players = (mine && mine.players) || [];
     var h = hero(ev, multi(ev) ? cur : 1);
     if (error) h += '<div class="err">' + esc(error) + '</div>';
-    if (!ev.open && !mine) { app.innerHTML = h + prizeCard(ev) + rules(ev) + contact(ev) + teamList(ev, cur); return; }
+    if (!ev.open && !mine) { app.innerHTML = h + schedule(ev) + prizeCard(ev) + rules(ev) + contact(ev) + teamList(ev, cur); return; }
     if (multi(ev)) {
       var se = sess(ev, cur);
       h += '<div class="chosen"><div><b>' + esc(se.name) + '</b> · ' + esc(when(se.at)) + '</div>' + (mine ? '' : '<button type="button" class="link" id="other" style="margin:0;color:var(--act)">Change</button>') + '</div>';
@@ -282,7 +301,7 @@
       else h += '<input class="pf" maxlength="100" autocomplete="off" placeholder="' + esc(t.kind === 'ingame' ? 'In-game ID' : 'Your answer') + '" value="' + esc(v) + '">';
       h += '</section>';
     });
-    h += prizeCard(ev) + rules(ev);
+    h += schedule(ev) + prizeCard(ev) + rules(ev);
     h += '<button class="btn" id="go" type="submit">' + (mine ? 'Save changes' : 'Register team') + '</button>';
     if (mine) h += '<button class="link" type="button" id="cancel" style="color:var(--mu)">Cancel</button>';
     h += '</form>';
@@ -389,13 +408,14 @@
           drops: drops,
           proofs: proofs,
           session: cur,
+          invite: invite || undefined,
         };
         if (DEMO && logoPath) p.logo = logoPath;
         return mine ? call('reg_edit', { p_token: mine.token, p: p }) : call('reg_submit', { p_code: ev.code, p: p });
       }).then(function (r) {
         var token = mine ? mine.token : r.token;
         remember(ev.code, token);
-        history.replaceState(null, '', '?e=' + encodeURIComponent(ev.code));
+        history.replaceState(null, '', '?e=' + encodeURIComponent(ev.code) + (invite ? '&i=' + encodeURIComponent(invite) : ''));
         return load(ev.code, token);
       }).catch(function (err) {
         go.disabled = false;
@@ -443,6 +463,7 @@
       h += '<section class="card center"><div style="font-size:12px;color:var(--mu)">Your slot</div><div class="slotbig">' + pad(mine.slot) + '</div>' +
         (drops ? '<div style="font-size:13px;color:var(--mu);margin-top:6px">' + esc(drops) + '</div>' : '') + '</section>';
       if (mine.group_link) h += '<a class="btn wa" href="' + esc(mine.group_link) + '" rel="noopener">Join the WhatsApp group</a>';
+      h += '<div style="height:10px"></div>' + schedule(ev);
       h += '<div class="btns">' + (at ? '<a class="btn ghost" id="cal" target="_blank" rel="noopener">Add to calendar</a>' : '') + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
     } else if (mine.status === 'waiting') {
       h += '<div class="win"><div class="ic wait">⏳</div><h1>You’re #' + esc(mine.position) + ' on the waiting list</h1><p>All slots are full. If a team pulls out, ' + esc(mine.team) + ' moves up by itself and this page shows your slot and the group link.</p></div>';
@@ -457,7 +478,6 @@
     }
     if (['confirmed', 'waiting', 'pending'].indexOf(mine.status) >= 0 && mine.open) h += '<button class="link" id="out">Withdraw my team</button>';
     h += '<div style="height:12px"></div>' + contact(ev);
-    if (ev.open) h += '<button class="btn ghost small" id="another" style="margin-bottom:12px">Register another team</button>';
     h += prizeCard(ev) + teamList(ev, mine.session || 1);
     h += '<a class="ad" href="https://play.google.com/store/apps/details?id=com.aimscor.app" rel="noopener">Organiser? Make points tables &amp; posters in seconds with <b>AimScor</b></a>';
     app.innerHTML = h;
@@ -476,8 +496,6 @@
       if (!confirm('Withdraw ' + mine.team + ' from ' + ev.title + '? Your slot goes to the next team.')) return;
       call('reg_withdraw', { p_token: mine.token }).then(function () { load(ev.code, mine.token); }, function (e) { alert(says(e)); });
     });
-    var an = $('#another');
-    if (an) an.addEventListener('click', function () { forget(ev.code); pick = 0; form(ev, null); });
     if (mine.status === 'pending' || mine.status === 'waiting') {
       timer = setInterval(function () {
         call('reg_mine', { p_token: mine.token }).then(function (m) { if (m && m.status !== mine.status) load(ev.code, mine.token); });
@@ -485,9 +503,22 @@
     }
   }
 
+  function blocked(ev, msg) {
+    app.innerHTML = hero(ev, 0) + '<div class="win"><div class="ic no">\u2715</div><h1>' + esc(msg) + '</h1><p>Each team gets its own registration link from the organiser. A link works for one team only.</p></div>' + schedule(ev) + contact(ev);
+  }
+
   function load(code, token) {
     return call('reg_public', { p_code: code }).then(function (ev) {
       if (!ev) throw new Error('not_found');
+      if (!token && ev.invite_only) {
+        // One-time links: this team's own link, not used by another team yet.
+        if (!invite) return blocked(ev, says('invite_missing'));
+        return call('reg_invite_state', { p_code: code, p_invite: invite }).then(function (st) {
+          if (!st || st.state === 'missing') return blocked(ev, 'This link is not right. Ask the organiser for your team\u2019s own link.');
+          if (st.state === 'used') return blocked(ev, says('invite_used'));
+          return form(ev, null);
+        });
+      }
       if (!token) return form(ev, null);
       return call('reg_mine', { p_token: token }).then(function (m) {
         if (!m || m.code !== ev.code) { forget(code); return form(ev, null); }
@@ -503,6 +534,9 @@
 
   var code = (Q.get('e') || '').trim().toLowerCase();
   var token = Q.get('t');
+  // A one-time link (?i=…) is kept with the event, so reopening it later still shows this team's page.
+  var invite = (Q.get('i') || '').trim();
+  try { if (invite && code) localStorage.setItem(STORE + 'inv-' + code, invite); else if (code) invite = localStorage.getItem(STORE + 'inv-' + code) || ''; } catch (e) { /* private mode */ }
   if (token && !code) {
     call('reg_mine', { p_token: token }).then(function (m) {
       if (!m) throw new Error('not_found');
@@ -528,7 +562,12 @@
           first_slot: 3, last_slot: 25, match_at: new Date(Date.now() + 26 * 3600e3).toISOString(), closes_at: new Date(Date.now() + 25 * 3600e3).toISOString(),
           prize: null, prize_total: 150000, prize_currency: 'INR', opened: true, opens_at: null,
           prize_splits: [{ place: '1st', amount: 50000 }, { place: '2nd', amount: 30000 }, { place: '3rd', amount: 20000 }, { place: 'MVP', amount: 5000 }],
-          description: 'Daily BGMI scrims · T2 and T3 teams welcome', card: 'prize',
+          description: 'Daily BGMI scrims · T2 and T3 teams welcome', card: 'prize', invite_only: !!Q.get('i'),
+          matches: [
+            { map: 'erangel', idp: new Date(Date.now() + 25.9 * 3600e3).toISOString(), start: new Date(Date.now() + 26 * 3600e3).toISOString() },
+            { map: 'miramar', idp: new Date(Date.now() + 26.4 * 3600e3).toISOString(), start: new Date(Date.now() + 26.5 * 3600e3).toISOString() },
+            { map: 'rondo', idp: new Date(Date.now() + 26.9 * 3600e3).toISOString(), start: new Date(Date.now() + 27 * 3600e3).toISOString() },
+          ],
           sessions: [
             { n: 1, name: '3-4 PM', at: new Date(Date.now() + 26 * 3600e3).toISOString(), open: true, confirmed: 18, waiting: 0 },
             { n: 2, name: '5-6 PM', at: new Date(Date.now() + 28 * 3600e3).toISOString(), open: true, confirmed: 25, waiting: 2 },
@@ -557,6 +596,7 @@
           return done({ token: 'demo', status: 'confirmed', slot: 21 });
         }
         if (fn === 'reg_mine') return done(D.mine);
+        if (fn === 'reg_invite_state') return done({ state: args.p_invite === 'used' ? 'used' : 'ok' });
         if (fn === 'reg_withdraw') { D.mine.status = 'withdrawn'; return done(D.mine); }
         fail(new Error('not_found'));
       }, 250);

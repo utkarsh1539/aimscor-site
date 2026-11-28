@@ -44,6 +44,48 @@
     });
   }
 
+  // ---------------------------------------------------------- kept on this phone (not on the website)
+  // Every sent match's screenshots stay in this browser, so a match can be sent again (e.g. only M1) or deleted.
+  function db() {
+    return new Promise(function (done, fail) {
+      if (!window.indexedDB) return fail(new Error('no storage'));
+      var r = indexedDB.open('aimscor-scorer', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('shots'); };
+      r.onsuccess = function () { done(r.result); };
+      r.onerror = function () { fail(r.error); };
+    });
+  }
+  function store(mode, fn) {
+    return db().then(function (d) {
+      return new Promise(function (done, fail) {
+        var tx = d.transaction('shots', mode), req = fn(tx.objectStore('shots'));
+        tx.oncomplete = function () { done(req && req.result); };
+        tx.onerror = function () { fail(tx.error); };
+      });
+    });
+  }
+  function keyOf(m) { return code + ':' + m; }
+  function keep(m, blobs) { return store('readwrite', function (s) { return s.put(blobs, keyOf(m)); }).catch(function () {}); }
+  function kept(m) { return store('readonly', function (s) { return s.get(keyOf(m)); }).catch(function () { return null; }); }
+  function forgetMatch(m) { return store('readwrite', function (s) { return s.delete(keyOf(m)); }).catch(function () {}); }
+  function keptList() {
+    return store('readonly', function (s) { return s.getAllKeys(); }).then(function (ks) {
+      return (ks || []).filter(function (k) { return String(k).indexOf(code + ':') === 0; }).map(function (k) { return Number(String(k).split(':')[1]); });
+    }).catch(function () { return []; });
+  }
+  var onPhone = [];
+
+  // Sends one match's screenshots (picked files or kept pictures) and keeps them on this phone.
+  function sendMatch(m, blobs, bar) {
+    var n = 0, was = match;
+    match = m;
+    return Promise.all(blobs.map(function (b) { return upload(b).then(function (p) { n++; if (bar) bar.firstChild.style.width = Math.round((n / blobs.length) * 100) + '%'; return p; }); }))
+      .then(function (paths) { match = was; return call('score_add', { p_code: code, p_match: m, p_paths: paths }); })
+      .then(function () { return keep(m, blobs); })
+      .then(function () { return Promise.all([call('score_public', { p_code: code }), keptList()]); })
+      .then(function (r) { info = r[0]; onPhone = r[1]; });
+  }
+
   function render(msg, ok) {
     var sent = info.uploads || [];
     var done = {};
@@ -59,11 +101,18 @@
       '<label class="shot">+ Add screenshots<input type="file" id="pick" accept="image/*" multiple hidden></label>' +
       '<div class="bar" id="bar" hidden><i></i></div></section>';
     h += '<button class="btn" id="send"' + (files.length ? '' : ' disabled') + '>Send match ' + match + ' to the organiser</button>';
-    if (sent.length) {
-      h += '<section class="card" style="margin-top:12px"><h2>Sent</h2>' + Object.keys(done).sort(function (a, b) { return a - b; }).map(function (m) {
-        var used = sent.filter(function (u) { return String(u.match) === m && u.used; }).length;
-        return '<div class="sent"><span>Match ' + esc(m) + '</span><span style="color:' + (used ? 'var(--ok)' : 'var(--mu)') + '">' + done[m] + ' shots · ' + (used ? 'scanned ✓' : 'waiting for the organiser') + '</span></div>';
-      }).join('') + '</section>';
+    var ms = {};
+    Object.keys(done).forEach(function (m) { ms[m] = 1; });
+    onPhone.forEach(function (m) { ms[m] = 1; });
+    var list = Object.keys(ms).map(Number).sort(function (a, b) { return a - b; });
+    if (list.length) {
+      h += '<section class="card" style="margin-top:12px"><h2>Sent <span>kept on this phone</span></h2>' + list.map(function (m) {
+        var used = sent.filter(function (u) { return u.match === m && u.used; }).length;
+        var here = onPhone.indexOf(m) >= 0;
+        var st = done[m] ? (used ? 'scanned \u2713' : 'waiting for the organiser') : 'not sent';
+        return '<div class="sent" style="align-items:center;gap:8px"><span style="flex:1"><b>M' + m + '</b> <span style="color:' + (used ? 'var(--ok)' : 'var(--mu)') + ';font-size:12.5px">' + st + '</span></span>' +
+          (here ? '<button class="chip" data-again="' + m + '">Send again</button><button class="chip" data-del="' + m + '" style="color:var(--err)">Delete</button>' : '') + '</div>';
+      }).join('') + '<div class="hint" style="margin:8px 0 0 2px">Did the organiser miss a match? Tap Send again for that match only. Delete removes it from this phone.</div></section>';
     }
     app.innerHTML = h;
     $('#minus').onclick = function () { match = Math.max(1, match - 1); render(); };
@@ -74,14 +123,29 @@
     };
     Array.prototype.forEach.call(app.querySelectorAll('.thumbs button'), function (b) { b.onclick = function () { files.splice(Number(this.dataset.i), 1); render(); }; });
     $('#send').onclick = function () {
-      var btn = this, bar = $('#bar'), n = 0;
+      var btn = this, bar = $('#bar'), m = match;
       btn.disabled = true; btn.textContent = 'Sending…'; bar.hidden = false;
-      Promise.all(files.map(function (f) { return upload(f.file).then(function (p) { n++; bar.firstChild.style.width = Math.round((n / files.length) * 100) + '%'; return p; }); }))
-        .then(function (paths) { return call('score_add', { p_code: code, p_match: match, p_paths: paths }); })
-        .then(function () { return call('score_public', { p_code: code }); })
-        .then(function (fresh) { info = fresh; var m = match; files = []; match = m + 1; render('Match ' + m + ' sent. The organiser’s app reads it and updates the points table.', true); })
+      sendMatch(m, files.map(function (f) { return f.file; }), bar)
+        .then(function () { files = []; match = m + 1; render('Match ' + m + ' sent. The organiser\u2019s app reads it and updates the points table.', true); })
         .catch(function (e) { render(says(e)); });
     };
+    Array.prototype.forEach.call(app.querySelectorAll('[data-again]'), function (b) {
+      b.onclick = function () {
+        var m = Number(this.dataset.again);
+        this.disabled = true; this.textContent = 'Sending…';
+        kept(m).then(function (blobs) {
+          if (!blobs || !blobs.length) throw new Error('shots');
+          return sendMatch(m, blobs, null);
+        }).then(function () { render('Match ' + m + ' sent again.', true); }, function (e) { render(says(e)); });
+      };
+    });
+    Array.prototype.forEach.call(app.querySelectorAll('[data-del]'), function (b) {
+      b.onclick = function () {
+        var m = Number(this.dataset.del);
+        if (!confirm('Delete match ' + m + ' screenshots from this phone?')) return;
+        forgetMatch(m).then(keptList).then(function (l) { onPhone = l; render(); });
+      };
+    });
   }
 
   function start() {
@@ -89,6 +153,8 @@
     call('score_public', { p_code: code }).then(function (j) {
       if (!j) throw new Error('not_found');
       info = j;
+      return keptList().then(function (l) { onPhone = l; return j; });
+    }).then(function (j) {
       var last = 0;
       (j.uploads || []).forEach(function (u) { last = Math.max(last, u.match); });
       match = last + 1;
