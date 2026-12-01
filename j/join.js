@@ -57,7 +57,11 @@
   }
   // Sessions: lobbies at different times, each with the same slots. An event without them is one session.
   function sessionsOf(ev) {
-    return ev.sessions && ev.sessions.length ? ev.sessions : [{ n: 1, name: 'Session 1', at: ev.match_at, open: ev.open, confirmed: ev.teams.length, waiting: ev.waiting || 0 }];
+    return ev.sessions && ev.sessions.length ? ev.sessions : [{ n: 1, name: 'Session 1', at: ev.match_at, open: ev.open, confirmed: (ev.teams || []).length }];
+  }
+  // Full or not: the server now says only that (no counts); older data still has the confirmed count.
+  function isFull(ev, x) {
+    return x.full != null ? !!x.full : (x.confirmed || 0) >= ev.last_slot - ev.first_slot + 1;
   }
   function sess(ev, n) { var l = sessionsOf(ev); return l.filter(function (x) { return x.n === n; })[0] || l[0]; }
   function multi(ev) { return sessionsOf(ev).length > 1; }
@@ -146,21 +150,20 @@
   // ------------------------------------------------------------ pages
 
   function hero(ev, n) {
-    var cap = ev.last_slot - ev.first_slot + 1;
     var many = multi(ev) && !n;
     var se = sess(ev, n || 1);
-    var got = many ? 0 : se.confirmed, free = Math.max(0, cap - got);
+    var free = many || !isFull(ev, se);
+    // Teams never see how many have registered or how many slots are left (the organiser's wish): no counts,
+    // no filled-slots bar. "Full" stays, so a team knows it joins the waiting list.
     var dots = '';
-    var shown = Math.min(cap, 32);
-    if (!many) for (var i = 0; i < shown; i++) dots += '<i class="' + (i < Math.round((got / cap) * shown) ? 'f' : '') + '"></i>';
     var at = multi(ev) ? se.at : ev.match_at;
     var closes = left(multi(ev) && n ? se.at : ev.closes_at);
     var prize = ev.prize_total ? money(ev.prize_total, ev.prize_currency) : ev.prize;
     var state;
     if (ev.opened === false) state = '<b>Opens ' + esc(when(ev.opens_at)) + '</b>' + (left(ev.opens_at) ? ' · in ' + esc(left(ev.opens_at)) : '');
     else if (!ev.open || (n && !se.open)) state = '<b>Registration is closed</b>';
-    else if (many) state = '<b>' + sessionsOf(ev).length + ' sessions</b> · ' + cap + ' slots each · pick yours below';
-    else state = (free ? '<b>' + free + '</b> slot' + (free === 1 ? '' : 's') + ' left' : '<b>Full</b> · new teams join the waiting list') + (closes ? ' · closes in ' + esc(closes) : '');
+    else if (many) state = '<b>' + sessionsOf(ev).length + ' sessions</b> · pick yours below';
+    else state = (free ? '<b>Registration is open</b>' : '<b>Full</b> · new teams join the waiting list') + (closes ? ' · closes in ' + esc(closes) : '');
     return '<section class="hero"><h1>' + esc(ev.title) + '</h1>' +
       '<div class="by">' + esc([ev.org && 'by ' + ev.org, ev.game, ev.team_size === 4 ? 'Squad' : ev.team_size === 2 ? 'Duo' : ev.team_size === 1 ? 'Solo' : ''].filter(Boolean).join(' · ')) + '</div>' +
       (ev.description ? '<div class="desc">' + esc(ev.description) + '</div>' : '') +
@@ -204,14 +207,13 @@
     }).join('') + '</div></section>';
   }
 
-  // Several sessions: the team picks one first (each shows its time and the slots left).
+  // Several sessions: the team picks one first (each shows its time and whether it is open or full).
   function sessionPicker(ev, error) {
-    var cap = ev.last_slot - ev.first_slot + 1;
     var h = hero(ev, 0);
     if (error) h += '<div class="err">' + esc(error) + '</div>';
     h += '<section class="card"><h2>Pick your session</h2><div class="sessions">' + sessionsOf(ev).map(function (x) {
-      var free = Math.max(0, cap - x.confirmed);
-      var sub = !x.open ? 'Closed' : free ? free + ' slot' + (free === 1 ? '' : 's') + ' left' : 'Full · waiting list';
+      var free = !isFull(ev, x);
+      var sub = !x.open ? 'Closed' : free ? 'Open' : 'Full · waiting list';
       return '<button type="button" class="ses" data-n="' + x.n + '"' + (x.open ? '' : ' disabled') + '><b>' + esc(x.name) + '</b><span>' + esc(when(x.at)) + '</span><small>' + esc(sub) + '</small></button>';
     }).join('') + '</div></section>';
     h += prizeCard(ev) + rules(ev) + contact(ev);
@@ -220,16 +222,7 @@
     $$('.ses').forEach(function (b) { b.addEventListener('click', function () { pick = Number(this.dataset.n); form(ev, null); }); });
   }
 
-  function teamList(ev, n) {
-    var list = multi(ev) && n ? ev.teams.filter(function (t) { return (t.session || 1) === n; }) : ev.teams;
-    if (!list.length || (multi(ev) && !n)) return '';
-    var more = list.length > 8;
-    return '<section class="card"><h2>Teams in' + (multi(ev) ? ' · ' + esc(sess(ev, n).name) : '') + ' <span>' + list.length + ' of ' + (ev.last_slot - ev.first_slot + 1) + '</span></h2><div class="teams' + (more ? ' few' : '') + '">' +
-      list.map(function (t) {
-        var u = logoUrl(t.logo);
-        return '<div class="t"><div class="s">' + pad(t.slot) + '</div><div class="lg">' + (u ? '<img alt="" src="' + esc(u) + '">' : esc(t.tag || initials(t.team))) + '</div><div class="n">' + esc(t.team) + '</div></div>';
-      }).join('') + '</div>' + (more ? '<button class="btn ghost small" style="margin-top:8px" onclick="this.previousSibling.classList.remove(\'few\');this.remove()">Show all ' + list.length + ' teams</button>' : '') + '</section>';
-  }
+
 
   function contact(ev) {
     if (!ev.contact) return '';
@@ -252,7 +245,7 @@
     var players = (mine && mine.players) || [];
     var h = hero(ev, multi(ev) ? cur : 1);
     if (error) h += '<div class="err">' + esc(error) + '</div>';
-    if (!ev.open && !mine) { app.innerHTML = h + schedule(ev) + prizeCard(ev) + rules(ev) + contact(ev) + teamList(ev, cur); return; }
+    if (!ev.open && !mine) { app.innerHTML = h + schedule(ev) + prizeCard(ev) + rules(ev) + contact(ev); return; }
     if (multi(ev)) {
       var se = sess(ev, cur);
       h += '<div class="chosen"><div><b>' + esc(se.name) + '</b> · ' + esc(when(se.at)) + '</div>' + (mine ? '' : '<button type="button" class="link" id="other" style="margin:0;color:var(--act)">Change</button>') + '</div>';
@@ -303,7 +296,7 @@
     h += '<button class="btn" id="go" type="submit">' + (mine ? 'Save changes' : 'Register team') + '</button>';
     if (mine) h += '<button class="link" type="button" id="cancel" style="color:var(--mu)">Cancel</button>';
     h += '</form>';
-    h += '<div style="height:12px"></div>' + contact(ev) + teamList(ev, cur);
+    h += '<div style="height:12px"></div>' + contact(ev);
     app.innerHTML = h;
     window.scrollTo(0, 0);
     wire(ev, mine, cur);
@@ -475,7 +468,7 @@
     }
     h += '<div style="height:12px"></div>' + contact(ev);
     if (ev.open) h += '<button class="btn ghost small" id="another" style="margin-bottom:12px">Register another team</button>';
-    h += prizeCard(ev) + teamList(ev, mine.session || 1);
+    h += prizeCard(ev);
     h += '<a class="ad" href="https://play.google.com/store/apps/details?id=com.aimscor.app" rel="noopener">Organiser? Make points tables &amp; posters in seconds with <b>AimScor</b></a>';
     app.innerHTML = h;
     window.scrollTo(0, 0);
