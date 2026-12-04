@@ -23,12 +23,13 @@
     return fetch(CLOUD.url + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: CLOUD.key, Authorization: 'Bearer ' + CLOUD.key, 'Content-Type': 'application/json' }, body: JSON.stringify(args) })
       .then(function (r) { return r.text().then(function (t) { var j = t ? JSON.parse(t) : null; if (!r.ok) throw new Error((j && j.message) || 'error'); return j; }); }, function () { throw new Error('offline'); });
   }
-  // Screenshots go up as they are (only made smaller when very large), so the reader sees every digit.
+  // Screenshots go up at 1600 px on the long side: exactly what the app's reader reads at (it scales every
+  // screenshot to 1600 wide), so no digit is lost, and half the size of before, so sending and scanning are quicker.
   function upload(file) {
     return new Promise(function (done, fail) {
       var img = new Image();
       img.onload = function () {
-        var k = Math.min(1, 2400 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        var k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
         c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(img.src);
@@ -37,7 +38,7 @@
           if (DEMO) return setTimeout(function () { done(path); }, 300);
           fetch(CLOUD.url + '/storage/v1/object/scorer-shots/' + path, { method: 'POST', headers: { apikey: CLOUD.key, Authorization: 'Bearer ' + CLOUD.key, 'Content-Type': 'image/jpeg' }, body: blob })
             .then(function (r) { if (r.ok) done(path); else fail(new Error('shots')); }, function () { fail(new Error('offline')); });
-        }, 'image/jpeg', 0.92);
+        }, 'image/jpeg', 0.9);
       };
       img.onerror = function () { fail(new Error('shots')); };
       img.src = URL.createObjectURL(file);
