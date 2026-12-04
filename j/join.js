@@ -48,6 +48,13 @@
   function remember(code, token) { try { localStorage.setItem(STORE + code, token); } catch (e) { /* private mode */ } }
   function recall(code) { try { return localStorage.getItem(STORE + code); } catch (e) { return null; } }
   function forget(code) { try { localStorage.removeItem(STORE + code); } catch (e) { /* private mode */ } }
+  // The team this phone registered last (any event): the next link's form opens filled in with it.
+  function keepTeam(p) {
+    try { localStorage.setItem(STORE + 'team', JSON.stringify({ team: p.team, tag: p.tag, captain: p.captain, phone: p.phone || (lastTeam() || {}).phone || '', players: p.players })); } catch (e) { /* private mode */ }
+  }
+  function lastTeam() {
+    try { var t = JSON.parse(localStorage.getItem(STORE + 'team') || 'null'); return t && t.team ? t : null; } catch (e) { return null; }
+  }
 
   var CUR = { INR: '\u20b9', USD: '$', EUR: '\u20ac', GBP: '\u00a3', PKR: 'Rs ', BDT: '\u09f3', NPR: 'Rs ', AED: 'AED ', IDR: 'Rp ', PHP: '\u20b1', MYR: 'RM ' };
   function money(n, cur) {
@@ -239,10 +246,13 @@
       if (own[t.map] && String(own[t.map]).toLowerCase() === String(t.place).toLowerCase()) return;
       taken[t.map + '|' + String(t.place).toLowerCase()] = t.slot;
     });
-    var phone = (mine && mine.phone) || '';
+    var known = mine ? null : lastTeam();
+    var src = mine || known;
+    var hide = known ? ' kh' : '';
+    var phone = (src && src.phone) || '';
     var cc = phone.indexOf('+') === 0 ? (phone.match(/^\+(91|92|880|977|94|971|966|974|60|62|63|65|1|44)/) || [])[0] || '+91' : '+91';
     var num = phone.indexOf(cc) === 0 ? phone.slice(cc.length) : phone;
-    var players = (mine && mine.players) || [];
+    var players = (src && src.players) || [];
     var h = hero(ev, multi(ev) ? cur : 1);
     if (error) h += '<div class="err">' + esc(error) + '</div>';
     if (!ev.open && !mine) { app.innerHTML = h + schedule(ev) + prizeCard(ev) + rules(ev) + contact(ev); return; }
@@ -257,15 +267,21 @@
       h += '<div class="logo-pick"><label class="logo-box" id="lb">' + (lu ? '<img alt="" src="' + esc(lu) + '">' : '<span class="plus">+</span>Logo') +
         '<input type="file" id="logo" accept="image/*" hidden></label><div style="font-size:13px;color:var(--mu)">Team logo<br><span style="font-size:12px;color:var(--fa)">Shown on the slot list and posters</span></div></div>';
     }
-    h += '<div class="f"><label for="team">Team name</label><input id="team" maxlength="30" autocomplete="off" value="' + esc(mine ? mine.team : '') + '"></div>';
-    h += '<div class="row"><div class="f" style="flex:0 0 34%"><label for="tag">Tag</label><input id="tag" maxlength="6" autocomplete="off" value="' + esc(mine ? mine.tag || '' : '') + '" placeholder="Auto"></div>' +
-      '<div class="f"><label for="cap">Captain</label><input id="cap" maxlength="30" autocomplete="off" value="' + esc(mine ? mine.captain : '') + '" placeholder="In-game name"></div></div>';
-    h += '<div class="row"><div class="f cc"><label for="cc">Code</label><select id="cc">' +
+    if (known) {
+      h += '<button type="button" class="known" id="known"><span class="kt"><b>' + esc(known.team) + '</b>' + esc([known.captain, known.phone, known.players && known.players.length ? known.players.length + ' players' : ''].filter(Boolean).join(' · ')) + '</span><span class="ke">Edit</span></button>';
+      h += '<div class="hint known-hint">Filled in from your last registration. Pick your drop' + (ev.ask_logo ? ' and logo' : '') + ' below.</div>';
+    }
+    h += '<div class="f' + hide + '"><label for="team">Team name</label><input id="team" maxlength="30" autocomplete="off" value="' + esc(src ? src.team : '') + '"></div>';
+    h += '<div class="row' + hide + '"><div class="f" style="flex:0 0 34%"><label for="tag">Tag</label><input id="tag" maxlength="6" autocomplete="off" value="' + esc(src ? src.tag || '' : '') + '" placeholder="Auto"></div>' +
+      '<div class="f"><label for="cap">Captain</label><input id="cap" maxlength="30" autocomplete="off" value="' + esc(src ? src.captain : '') + '" placeholder="In-game name"></div></div>';
+    // The organiser can switch the number off: then the team registers without one.
+    if (ev.ask_phone !== false) h += '<div class="row' + hide + '"><div class="f cc"><label for="cc">Code</label><select id="cc">' +
       ['+91', '+92', '+880', '+977', '+94', '+971', '+966', '+974', '+60', '+62', '+63', '+65', '+1', '+44'].map(function (c) { return '<option' + (c === cc ? ' selected' : '') + '>' + c + '</option>'; }).join('') +
-      '</select></div><div class="f"><label for="ph">WhatsApp number</label><input id="ph" inputmode="tel" autocomplete="tel-national" maxlength="16" value="' + esc(num) + '"></div></div>';
-    h += '<div class="hint">Only the organiser sees your number.</div></section>';
+      '</select></div><div class="f"><label for="ph">WhatsApp number</label><input id="ph" inputmode="tel" autocomplete="tel-national" maxlength="16" value="' + esc(num) + '"></div></div>' +
+      '<div class="hint' + hide + '">Only the organiser sees your number.</div>';
+    h += '</section>';
     if (ev.ask_players) {
-      h += '<section class="card"><h2>Players <span>in-game names</span></h2><div class="row" style="flex-wrap:wrap">';
+      h += '<section class="card' + hide + '"><h2>Players <span>in-game names</span></h2><div class="row" style="flex-wrap:wrap">';
       for (var i = 0; i < ev.ask_players; i++) {
         h += '<div class="f" style="flex:1 1 45%"><input class="pl" maxlength="24" autocomplete="off" placeholder="' + (i < ev.team_size ? 'Player ' + (i + 1) : 'Substitute') + '" value="' + esc(players[i] || '') + '"></div>';
       }
@@ -304,6 +320,13 @@
 
   function wire(ev, mine, cur) {
     var logoPath = mine ? mine.logo : null;
+    // A returning team sees one summary line; Edit (or a missing field) opens every field.
+    function showAll() {
+      $$('.kh').forEach(function (x) { x.classList.toggle('kh', false); });
+      $$('.known, .known-hint').forEach(function (x) { x.style.display = 'none'; });
+    }
+    var kn = $('#known');
+    if (kn) kn.addEventListener('click', function () { showAll(); $('#team').focus(); });
     var picking = null;
     var other = $('#other');
     if (other) other.addEventListener('click', function () { pick = 0; form(ev, null); });
@@ -369,10 +392,11 @@
         el.classList.toggle('bad', !el.value.trim());
         if (!el.value.trim() && !bad) bad = x[1];
       });
-      var digits = $('#ph').value.replace(/\D/g, '');
-      $('#ph').classList.toggle('bad', digits.length < 8);
-      if (digits.length < 8 && !bad) bad = 'phone';
-      if (bad) { showErr(says(bad)); return; }
+      var askPh = !!$('#ph');
+      var digits = askPh ? $('#ph').value.replace(/\D/g, '') : '';
+      if (askPh) $('#ph').classList.toggle('bad', digits.length < 8);
+      if (askPh && digits.length < 8 && !bad) bad = 'phone';
+      if (bad) { showAll(); showErr(says(bad)); return; }
       var proofs = {}, missing = null;
       $$('.task').forEach(function (t) {
         var kind = t.dataset.proof, v = '';
@@ -388,12 +412,13 @@
       var go = $('#go');
       go.disabled = true;
       go.textContent = 'Sending…';
+      var sent = null;
       Promise.all([picking].concat(shooting)).then(function () {
-        var p = {
+        var p = sent = {
           team: $('#team').value.trim(),
           tag: ($('#tag').value.trim() || initials($('#team').value)).slice(0, 6),
           captain: $('#cap').value.trim(),
-          phone: $('#cc').value + digits.replace(/^0+/, ''),
+          phone: askPh ? $('#cc').value + digits.replace(/^0+/, '') : '',
           logo: logoPath && !/^(blob:|data:)/.test(logoPath) ? logoPath : null,
           players: $$('.pl').map(function (x) { return x.value.trim(); }).filter(Boolean),
           drops: drops,
@@ -405,6 +430,7 @@
       }).then(function (r) {
         var token = mine ? mine.token : r.token;
         remember(ev.code, token);
+        keepTeam(sent);
         history.replaceState(null, '', '?e=' + encodeURIComponent(ev.code));
         return load(ev.code, token);
       }).catch(function (err) {
@@ -549,7 +575,7 @@
             { id: 'uid', kind: 'ingame', title: 'Captain\u2019s in-game ID', link: '', proof: 'text' },
             { id: 'yt', kind: 'youtube', title: 'Subscribe on YouTube', link: 'youtube.com/@panic', proof: 'tick' },
           ],
-          notes: '1. Emulators not allowed.\n2. Room ID comes 15 minutes before the match.\n3. Teaming = ban.', open: true, ask_logo: true, ask_players: 5, maps: ['erangel', 'miramar', 'rondo'], unique_drops: true, auto_confirm: Q.get('auto') !== '0',
+          notes: '1. Emulators not allowed.\n2. Room ID comes 15 minutes before the match.\n3. Teaming = ban.', open: true, ask_logo: true, ask_phone: Q.get('phone') !== '0', ask_players: 5, maps: ['erangel', 'miramar', 'rondo'], unique_drops: true, auto_confirm: Q.get('auto') !== '0',
           teams: names.map(function (n, i) { return { session: 1, slot: i + 3, team: n, tag: initials(n), logo: null }; }),
           taken: [{ map: 'erangel', place: 'Pochinki', slot: 3 }, { map: 'erangel', place: 'Rozhok', slot: 5 }, { map: 'erangel', place: 'Yasnaya Polyana', slot: 9 },
             { map: 'miramar', place: 'Pecado', slot: 3 }, { map: 'rondo', place: 'Stadium', slot: 7 }],
