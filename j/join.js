@@ -203,7 +203,7 @@
     var d = new Date(iso);
     return (d.getHours() % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + (d.getHours() < 12 ? 'AM' : 'PM');
   }
-  var MAPN = { erangel: 'Erangel', miramar: 'Miramar', rondo: 'Rondo', sanhok: 'Sanhok', vikendi: 'Vikendi', livik: 'Livik', nusa: 'Nusa', karakin: 'Karakin' };
+  var MAPN = { erangel: 'Erangel', miramar: 'Miramar', rondo: 'Rondo', sanhok: 'Sanhok', vikendi: 'Vikendi', livik: 'Livik', nusa: 'Nusa', karakin: 'Karakin', bermuda: 'Bermuda', purgatory: 'Purgatory', kalahari: 'Kalahari', nexterra: 'Nexterra' };
   function schedule(ev) {
     var ms = ev.matches || [];
     if (!ms.length) return '';
