@@ -467,7 +467,18 @@
     });
   }
 
-  // The team's own page: where it stands, the group link once confirmed, edit and withdraw.
+  // The organiser's WhatsApp group: open it or copy the link (also before approval, which can take a while).
+  function groupLink(mine) {
+    if (!mine.group_link) return '';
+    return '<a class="btn wa" href="' + esc(mine.group_link) + '" rel="noopener">Join the WhatsApp group</a>' +
+      '<button class="btn ghost small" id="copylink" style="margin-top:8px">Copy group link</button>';
+  }
+  // A phone notification when the organiser confirms the team (only while this page is open in the browser).
+  function notifyBtn() {
+    return window.Notification && Notification.permission === 'default' ? '<button class="btn ghost small" id="notify" style="margin-top:8px">Notify me when approved</button>' : '';
+  }
+
+  // The team's own page: where it stands, the group link, edit and withdraw.
   function status(ev, mine) {
     clearInterval(timer);
     var drops = Object.keys(mine.drops || {}).map(function (k) { return mapName(k) + ' ' + mine.drops[k]; }).join(' · ');
@@ -478,14 +489,16 @@
       h += '<div class="win"><div class="ic ok">✓</div><h1>' + esc(mine.team) + ' is in!</h1><p>' + esc(ev.title) + (multi(ev) ? ' · ' + esc(se.name) : '') + (at ? ' · ' + esc(when(at)) : '') + '</p></div>';
       h += '<section class="card center"><div style="font-size:12px;color:var(--mu)">Your slot</div><div class="slotbig">' + pad(mine.slot) + '</div>' +
         (drops ? '<div style="font-size:13px;color:var(--mu);margin-top:6px">' + esc(drops) + '</div>' : '') + '</section>';
-      if (mine.group_link) h += '<a class="btn wa" href="' + esc(mine.group_link) + '" rel="noopener">Join the WhatsApp group</a>';
+      h += groupLink(mine);
       h += '<div style="height:10px"></div>' + schedule(ev);
       h += '<div class="btns">' + (at ? '<a class="btn ghost" id="cal" target="_blank" rel="noopener">Add to calendar</a>' : '') + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
     } else if (mine.status === 'waiting') {
-      h += '<div class="win"><div class="ic wait">⏳</div><h1>You’re #' + esc(mine.position) + ' on the waiting list</h1><p>All slots are full. If a team pulls out, ' + esc(mine.team) + ' moves up by itself and this page shows your slot and the group link.</p></div>';
+      h += '<div class="win"><div class="ic wait">⏳</div><h1>You’re #' + esc(mine.position) + ' on the waiting list</h1><p>All slots are full. If a team pulls out, ' + esc(mine.team) + ' moves up by itself and this page shows your slot.</p></div>';
+      h += groupLink(mine) + notifyBtn();
       h += '<div class="btns">' + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
     } else if (mine.status === 'pending') {
       h += '<div class="win"><div class="ic wait">⏳</div><h1>Sent! Waiting for the organiser</h1><p>' + esc(mine.team) + ' gets a slot as soon as the organiser confirms. Keep this page: it updates by itself.</p></div>';
+      h += groupLink(mine) + notifyBtn();
       h += '<div class="btns">' + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
     } else if (mine.status === 'rejected') {
       h += '<div class="win"><div class="ic no">✕</div><h1>Not accepted this time</h1><p>The organiser did not take ' + esc(mine.team) + ' for ' + esc(ev.title) + '. Ask them on WhatsApp if you think this is a mistake.</p></div>';
@@ -505,13 +518,27 @@
       cal.href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(ev.title + ' · slot ' + pad(mine.slot)) +
         '&dates=' + f(start) + '/' + f(end) + '&details=' + encodeURIComponent((ev.org ? 'By ' + ev.org + '\n' : '') + (mine.group_link || ''));
     }
+    var cp = $('#copylink');
+    if (cp) cp.addEventListener('click', function () {
+      var done = function () { cp.textContent = 'Link copied'; };
+      if (navigator.clipboard) navigator.clipboard.writeText(mine.group_link).then(done, function () { window.prompt('Copy the group link', mine.group_link); });
+      else window.prompt('Copy the group link', mine.group_link);
+    });
+    var nb = $('#notify');
+    if (nb) nb.addEventListener('click', function () { Notification.requestPermission().then(function () { nb.remove(); }); });
     var ed = $('#edit');
     if (ed) ed.addEventListener('click', function () { form(ev, mine); });
     var an = $('#another');
     if (an) an.addEventListener('click', function () { forget(ev.code); pick = 0; form(ev, null); });
     if (mine.status === 'pending' || mine.status === 'waiting') {
       timer = setInterval(function () {
-        call('reg_mine', { p_token: mine.token }).then(function (m) { if (m && m.status !== mine.status) load(ev.code, mine.token); });
+        call('reg_mine', { p_token: mine.token }).then(function (m) {
+          if (!m || m.status === mine.status) return;
+          if (m.status === 'confirmed' && window.Notification && Notification.permission === 'granted') {
+            try { new Notification(m.team + ' is in! Slot ' + pad(m.slot), { body: ev.title + (m.group_link ? ' · open to join the WhatsApp group' : '') }); } catch (x) { /* some phones allow notifications only from an installed app */ }
+          }
+          load(ev.code, mine.token);
+        });
       }, 20000);
     }
   }
