@@ -525,7 +525,8 @@
       else window.prompt('Copy the group link', mine.group_link);
     });
     var nb = $('#notify');
-    if (nb) nb.addEventListener('click', function () { Notification.requestPermission().then(function () { nb.remove(); }); });
+    if (nb) nb.addEventListener('click', function () { swReady(); Notification.requestPermission().then(function () { nb.remove(); }); });
+    if (window.Notification && Notification.permission === 'granted') swReady();
     var ed = $('#edit');
     if (ed) ed.addEventListener('click', function () { form(ev, mine); });
     var an = $('#another');
@@ -535,12 +536,24 @@
         call('reg_mine', { p_token: mine.token }).then(function (m) {
           if (!m || m.status === mine.status) return;
           if (m.status === 'confirmed' && window.Notification && Notification.permission === 'granted') {
-            try { new Notification(m.team + ' is in! Slot ' + pad(m.slot), { body: ev.title + (m.group_link ? ' · open to join the WhatsApp group' : '') }); } catch (x) { /* some phones allow notifications only from an installed app */ }
+            notifyApproved(m.team + ' is approved! Slot ' + pad(m.slot), 'The organiser approved your team for ' + ev.title + (m.group_link ? '. Tap to join the WhatsApp group for room ID & password.' : '.'), m.group_link || location.href);
           }
           load(ev.code, mine.token);
         });
       }, 20000);
     }
+  }
+
+  // Android Chrome refuses `new Notification()` on a page ("Illegal constructor"): it must go through a service worker.
+  function swReady() {
+    return 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).catch(function () { return null; }) : Promise.resolve(null);
+  }
+  function notifyApproved(title, body, url) {
+    var opts = { body: body, data: { url: url }, tag: 'approved', requireInteraction: true };
+    swReady().then(function (reg) {
+      if (reg) return reg.showNotification(title, opts);
+      new Notification(title, opts);
+    }).catch(function () { /* notifications blocked: the page itself still shows the approval */ });
   }
 
   function load(code, token) {
