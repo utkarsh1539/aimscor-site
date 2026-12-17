@@ -467,80 +467,73 @@
     });
   }
 
-  // The organiser's WhatsApp group: open it or copy the link (also before approval, which can take a while).
-  function groupLink(mine) {
-    if (!mine.group_link) return '';
-    return '<a class="btn wa" href="' + esc(mine.group_link) + '" rel="noopener">Join the WhatsApp group</a>' +
-      '<button class="btn ghost small" id="copylink" style="margin-top:8px">Copy group link</button>';
-  }
-  // A phone notification when the organiser confirms the team (only while this page is open in the browser).
-  function notifyBtn() {
-    return window.Notification && Notification.permission === 'default' ? '<button class="btn ghost small" id="notify" style="margin-top:8px">Notify me when approved</button>' : '';
+  // The team's own page, one compact panel: logo, name, drop spot, status, and the IDP group once approved.
+  // The group link only ever arrives from the server for an approved team (reg_mine), never before.
+  var STATUS = { confirmed: ['ok', 'Approved'], pending: ['wait', 'Pending approval'], waiting: ['wait', 'Pending approval'], rejected: ['no', 'Rejected'], withdrawn: ['no', 'Withdrawn'] };
+  function seenGet(t) { try { return localStorage.getItem(STORE + 'seen:' + t); } catch (e) { return null; } }
+  function seenSet(t, v) { try { localStorage.setItem(STORE + 'seen:' + t, v); } catch (e) { /* private mode */ } }
+
+  // In-page popup: shown when the team opens or watches the page and finds it was approved since it last looked.
+  function approvedPopup() {
+    var o = document.createElement('div');
+    o.className = 'pop';
+    o.innerHTML = '<div class="popbox" role="dialog" aria-modal="true" aria-labelledby="pt"><div class="ic ok">\u2713</div><h2 id="pt">Your team has been approved!</h2><p>You can now access the IDP Group.</p><button class="btn" id="popok">Got it</button></div>';
+    document.body.appendChild(o);
+    var ok = o.querySelector('#popok');
+    ok.focus();
+    ok.addEventListener('click', function () { o.remove(); });
   }
 
-  // The team's own page: where it stands, the group link, edit and withdraw.
   function status(ev, mine) {
     clearInterval(timer);
-    var drops = Object.keys(mine.drops || {}).map(function (k) { return mapName(k) + ' ' + mine.drops[k]; }).join(' · ');
-    var se = sess(ev, mine.session || 1);
-    var at = multi(ev) ? se.at : ev.match_at;
-    var h = '';
-    if (mine.status === 'confirmed') {
-      h += '<div class="win"><div class="ic ok">✓</div><h1>' + esc(mine.team) + ' is in!</h1><p>' + esc(ev.title) + (multi(ev) ? ' · ' + esc(se.name) : '') + (at ? ' · ' + esc(when(at)) : '') + '</p></div>';
-      h += '<section class="card center"><div style="font-size:12px;color:var(--mu)">Your slot</div><div class="slotbig">' + pad(mine.slot) + '</div>' +
-        (drops ? '<div style="font-size:13px;color:var(--mu);margin-top:6px">' + esc(drops) + '</div>' : '') + '</section>';
-      h += groupLink(mine);
-      h += '<div style="height:10px"></div>' + schedule(ev);
-      h += '<div class="btns">' + (at ? '<a class="btn ghost" id="cal" target="_blank" rel="noopener">Add to calendar</a>' : '') + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
-    } else if (mine.status === 'waiting') {
-      h += '<div class="win"><div class="ic wait">⏳</div><h1>You’re #' + esc(mine.position) + ' on the waiting list</h1><p>All slots are full. If a team pulls out, ' + esc(mine.team) + ' moves up by itself and this page shows your slot.</p></div>';
-      h += groupLink(mine) + notifyBtn();
-      h += '<div class="btns">' + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
-    } else if (mine.status === 'pending') {
-      h += '<div class="win"><div class="ic wait">⏳</div><h1>Sent! Waiting for the organiser</h1><p>' + esc(mine.team) + ' gets a slot as soon as the organiser confirms. Keep this page: it updates by itself.</p></div>';
-      h += groupLink(mine) + notifyBtn();
-      h += '<div class="btns">' + (mine.open ? '<button class="btn ghost" id="edit">Edit details</button>' : '') + '</div>';
-    } else if (mine.status === 'rejected') {
-      h += '<div class="win"><div class="ic no">✕</div><h1>Not accepted this time</h1><p>The organiser did not take ' + esc(mine.team) + ' for ' + esc(ev.title) + '. Ask them on WhatsApp if you think this is a mistake.</p></div>';
-    } else {
-      h += '<div class="win"><div class="ic no">✕</div><h1>' + esc(mine.team) + ' pulled out</h1><p>Your slot went to the next team.</p></div>';
+    var st = STATUS[mine.status] || STATUS.withdrawn;
+    var maps = Object.keys(mine.drops || {});
+    var drop = maps.map(function (k) { return (maps.length > 1 ? mapName(k) + ' \u00b7 ' : '') + mine.drops[k]; }).join(', ');
+    var lu = logoUrl(mine.logo);
+    var sub = mine.status === 'confirmed' ? (mine.slot ? 'Slot ' + pad(mine.slot) : '') : mine.status === 'waiting' ? 'You are #' + esc(mine.position) + ' in line' : '';
+    var h = '<section class="panel">' +
+      '<div class="who"><div class="lg2">' + (lu ? '<img alt="" src="' + esc(lu) + '">' : esc(mine.tag || initials(mine.team))) + '</div>' +
+      '<div class="wn"><h1>' + esc(mine.team) + '</h1><div class="dr">' + (drop ? 'Drop: <b>' + esc(drop) + '</b>' : 'No drop spot') + '</div></div>' +
+      (mine.open && STATUS[mine.status] && st[0] !== 'no' ? '<button class="edit" id="edit">Edit</button>' : '') + '</div>' +
+      '<div class="stat ' + st[0] + '"><span class="dot"></span><b>' + st[1] + '</b>' + (sub ? '<span class="sub">' + sub + '</span>' : '') + '</div>';
+    if (mine.status === 'confirmed' && mine.group_link) {
+      h += '<div class="idp"><div class="idph">IDP group</div><button class="btn" id="copylink">Copy group link</button>' +
+        '<a class="open" href="' + esc(mine.group_link) + '" rel="noopener">Open group</a></div>';
+    } else if (mine.status === 'pending' || mine.status === 'waiting') {
+      h += '<p class="lockd">The IDP group appears here once the organiser approves your team.</p>';
     }
-    h += '<div style="height:12px"></div>' + contact(ev);
-    if (ev.open) h += '<button class="btn ghost small" id="another" style="margin-bottom:12px">Register another team</button>';
-    h += prizeCard(ev);
-    h += '<a class="ad" href="https://play.google.com/store/apps/details?id=com.aimscor.app" rel="noopener">Organiser? Make points tables &amp; posters in seconds with <b>AimScor</b></a>';
+    h += '</section><div class="ttl">' + esc(ev.title || '') + '</div>';
     app.innerHTML = h;
     window.scrollTo(0, 0);
-    var cal = $('#cal');
-    if (cal) {
-      var start = new Date(at), end = new Date(start.getTime() + 2 * 3600e3);
-      var f = function (d) { return d.toISOString().replace(/[-:]|\.\d{3}/g, ''); };
-      cal.href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(ev.title + ' · slot ' + pad(mine.slot)) +
-        '&dates=' + f(start) + '/' + f(end) + '&details=' + encodeURIComponent((ev.org ? 'By ' + ev.org + '\n' : '') + (mine.group_link || ''));
-    }
+
     var cp = $('#copylink');
     if (cp) cp.addEventListener('click', function () {
-      var done = function () { cp.textContent = 'Link copied'; };
+      var done = function () { cp.textContent = 'Link copied'; setTimeout(function () { cp.textContent = 'Copy group link'; }, 2000); };
       if (navigator.clipboard) navigator.clipboard.writeText(mine.group_link).then(done, function () { window.prompt('Copy the group link', mine.group_link); });
       else window.prompt('Copy the group link', mine.group_link);
     });
-    var nb = $('#notify');
-    if (nb) nb.addEventListener('click', function () { swReady(); Notification.requestPermission().then(function () { nb.remove(); }); });
-    if (window.Notification && Notification.permission === 'granted') swReady();
     var ed = $('#edit');
     if (ed) ed.addEventListener('click', function () { form(ev, mine); });
-    var an = $('#another');
-    if (an) an.addEventListener('click', function () { forget(ev.code); pick = 0; form(ev, null); });
+
+    var prev = seenGet(mine.token);
+    seenSet(mine.token, mine.status);
+    if (mine.status === 'confirmed' && prev && prev !== 'confirmed') approvedPopup();
+
     if (mine.status === 'pending' || mine.status === 'waiting') {
-      timer = setInterval(function () {
+      var check = function () {
         call('reg_mine', { p_token: mine.token }).then(function (m) {
           if (!m || m.status === mine.status) return;
           if (m.status === 'confirmed' && window.Notification && Notification.permission === 'granted') {
-            notifyApproved(m.team + ' is approved! Slot ' + pad(m.slot), 'The organiser approved your team for ' + ev.title + (m.group_link ? '. Tap to join the WhatsApp group for room ID & password.' : '.'), m.group_link || location.href);
+            notifyApproved(m.team + ' is approved!', 'You can now access the IDP Group.', location.href);
           }
           load(ev.code, mine.token);
         });
-      }, 20000);
+      };
+      timer = setInterval(check, 10000);
+      document.addEventListener('visibilitychange', function again() {
+        if (!document.body.contains($('.panel'))) return document.removeEventListener('visibilitychange', again);
+        if (!document.hidden) check();
+      });
     }
   }
 
@@ -565,6 +558,16 @@
         m.token = token;
         status(ev, m);
       });
+    }).catch(function (e) {
+      // The registration was removed by the organiser: an approved team still has its approval and its group link.
+      if (token && String((e && e.message) || e).indexOf('not_found') >= 0) {
+        return call('reg_mine', { p_token: token }).then(function (m) {
+          if (!m) throw e;
+          m.token = token;
+          status({ title: m.title, code: m.code, open: false }, m);
+        });
+      }
+      throw e;
     }).catch(function (e) {
       app.innerHTML = '<div class="win"><div class="ic no">!</div><h1>' + esc(says(e)) + '</h1></div>';
     });
