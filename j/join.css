@@ -115,3 +115,5 @@ label .req{color:var(--err);font-weight:600}
 .btn.busy::before{content:"";width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;animation:sp .8s linear infinite}
 input.bad{border-color:var(--err);background:#1c1014}
 @media (prefers-reduced-motion:reduce){.spin,.btn.busy::before{animation-duration:2.4s}}
+
+body.kb{padding-bottom:70vh}.search{scroll-margin-top:12px}

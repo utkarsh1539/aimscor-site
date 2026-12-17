@@ -388,8 +388,13 @@
         this.select();
         box.querySelectorAll('.chip').forEach(function (c) { c.style.display = ''; });
         box.classList.remove('closed');
+        // Spare room under the page, then the search box goes to the top: the spots show above the keyboard, no scrolling.
+        document.body.classList.add('kb');
+        var me = this;
+        setTimeout(function () { me.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350);
       });
       s.addEventListener('blur', function () {
+        setTimeout(function () { document.body.classList.remove('kb'); }, 300);
         var box = app.querySelector('.chips[data-map="' + this.dataset.map + '"]');
         setTimeout(function () { box.classList.add('closed'); }, 250);
       });
