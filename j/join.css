@@ -6,20 +6,20 @@ a{color:var(--act)}
 .loading{display:flex;flex-direction:column;align-items:center;gap:14px;padding:120px 0;color:var(--mu)}
 .spin{width:34px;height:34px;border-radius:50%;border:3px solid var(--bd);border-top-color:var(--ac);animation:sp 0.8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
-.hero{border-radius:18px;padding:16px;background:linear-gradient(135deg,#3d2463,#1b1428);border:1px solid #4a2f78;margin-bottom:12px}
-.hero h1{font-size:22px;margin:0;line-height:1.2}
+.hero{padding:6px 2px 18px;border-bottom:1px solid var(--bd);margin-bottom:6px}
+.hero h1{font-size:24px;margin:0;line-height:1.2;letter-spacing:-.01em}
 .hero .by{color:var(--soft);font-size:13.5px;margin-top:3px}
 .meta{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-.meta div{flex:1;min-width:120px;background:rgba(0,0,0,.25);border-radius:11px;padding:8px 10px}
+.meta>div{flex:1;min-width:120px;border:1px solid var(--bd);border-radius:12px;padding:9px 12px}
 .meta .x{font-size:11px;color:var(--mu)}.meta .y{font-size:14px;font-weight:600;margin-top:1px}
 .dots{display:flex;gap:3px;margin:12px 0 6px}.dots i{flex:1;height:9px;border-radius:5px;background:rgba(255,255,255,.12)}.dots i.f{background:var(--ac)}
-.left{font-size:13.5px}.left b{font-size:20px}
-.card{background:var(--sf);border:1px solid var(--bd);border-radius:16px;padding:14px;margin-bottom:12px}
-.card h2{font-size:15px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:baseline}
+.left{font-size:13.5px;margin-top:14px;color:var(--mu)}.left b{font-size:15px;color:var(--tx)}
+.card{padding:18px 2px;margin:0;border-bottom:1px solid var(--bd)}
+.card h2{font-size:14px;font-weight:600;margin:0 0 12px;display:flex;justify-content:space-between;align-items:baseline}
 .card h2 span{font-weight:400;color:var(--mu);font-size:12px}
 label{display:block;font-size:12px;color:var(--mu);margin:0 0 4px 4px}
-input,select{width:100%;background:var(--el);border:1px solid var(--bd);border-radius:13px;color:var(--tx);font:inherit;font-size:16px;padding:12px 13px;outline:none}
-input:focus,select:focus{border-color:var(--ac)}
+input,select{width:100%;height:48px;background:var(--sf);border:1px solid var(--bd);border-radius:12px;color:var(--tx);font:inherit;font-size:16px;padding:0 14px;outline:none;transition:border-color .15s}
+input:focus,select:focus{border-color:var(--act)}
 input.bad{border-color:var(--err)}
 .f{margin-bottom:10px}
 .row{display:flex;gap:9px}.row>*{flex:1;min-width:0}
@@ -30,7 +30,7 @@ input.bad{border-color:var(--err)}
 .logo-box img{width:100%;height:100%;object-fit:cover}
 .logo-box .plus{font-size:24px;color:var(--act);line-height:1}
 .chips{display:flex;flex-wrap:wrap;gap:7px}
-.chip{font:inherit;font-size:13.5px;padding:8px 12px;border-radius:99px;border:1px solid var(--bd);background:var(--el);color:var(--soft);cursor:pointer}
+.chip{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--bd);background:var(--sf);color:var(--soft);cursor:pointer}
 .chip.on{border-color:#7c46c4;background:#2c1a47;color:var(--act);font-weight:600}
 .chip:disabled{opacity:.42;cursor:default}
 .chip small{font-size:10.5px;color:var(--fa);margin-left:3px}
@@ -106,3 +106,11 @@ input.bad{border-color:var(--err)}
 .popbox{background:var(--sf);border:1px solid var(--bd);border-radius:20px;padding:24px 20px 20px;max-width:340px;width:100%;text-align:center}
 .popbox .ic{width:56px;height:56px;border-radius:28px;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;font-size:26px;background:#14361f;border:2px solid var(--ok);color:var(--ok)}
 .popbox h2{font-size:19px;margin:0 0 6px}.popbox p{color:var(--mu);margin:0 0 18px;font-size:14px}
+label{display:flex;gap:6px;align-items:baseline}
+label .req{color:var(--err);font-weight:600}
+.opt{font-style:normal;color:var(--fa);font-size:11.5px}
+.lgt{font-size:13px;color:var(--soft)}.lgt span{display:block;font-size:12px;color:var(--fa);margin-top:2px}
+#go{position:sticky;bottom:12px;margin-top:18px;box-shadow:0 0 0 10px var(--bg)}
+.btn.busy::before{content:"";width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;animation:sp .8s linear infinite}
+input.bad{border-color:var(--err);background:#1c1014}
+@media (prefers-reduced-motion:reduce){.spin,.btn.busy::before{animation-duration:2.4s}}

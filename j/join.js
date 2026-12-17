@@ -178,7 +178,7 @@
       (at && !many ? '<div><div class="x">' + (multi(ev) ? esc(se.name) : 'Match') + '</div><div class="y">' + esc(when(at)) + '</div></div>' : '') +
       (prize ? '<div><div class="x">Prize pool</div><div class="y">' + esc(prize) + '</div></div>' : '') +
       '</div>' +
-      (dots ? '<div class="dots">' + dots + '</div>' : '<div style="height:10px"></div>') +
+      
       '<div class="left">' + state + '</div>' +
       '</section>';
   }
@@ -265,23 +265,23 @@
     if (ev.ask_logo) {
       var lu = logoUrl(mine && mine.logo);
       h += '<div class="logo-pick"><label class="logo-box" id="lb">' + (lu ? '<img alt="" src="' + esc(lu) + '">' : '<span class="plus">+</span>Logo') +
-        '<input type="file" id="logo" accept="image/*" hidden></label><div style="font-size:13px;color:var(--mu)">Team logo<br><span style="font-size:12px;color:var(--fa)">Shown on the slot list and posters</span></div></div>';
+        '<input type="file" id="logo" accept="image/*" hidden></label><div class="lgt">Team logo <i class="opt">optional</i><span>Shown on the slot list and posters</span></div></div>';
     }
     if (known) {
       h += '<button type="button" class="known" id="known"><span class="kt"><b>' + esc(known.team) + '</b>' + esc([known.captain, known.phone, known.players && known.players.length ? known.players.length + ' players' : ''].filter(Boolean).join(' · ')) + '</span><span class="ke">Edit</span></button>';
       h += '<div class="hint known-hint">Filled in from your last registration. Pick your drop' + (ev.ask_logo ? ' and logo' : '') + ' below.</div>';
     }
-    h += '<div class="f' + hide + '"><label for="team">Team name</label><input id="team" maxlength="30" autocomplete="off" value="' + esc(src ? src.team : '') + '"></div>';
-    h += '<div class="row' + hide + '"><div class="f" style="flex:0 0 34%"><label for="tag">Tag</label><input id="tag" maxlength="6" autocomplete="off" value="' + esc(src ? src.tag || '' : '') + '" placeholder="Auto"></div>' +
-      '<div class="f"><label for="cap">Captain</label><input id="cap" maxlength="30" autocomplete="off" value="' + esc(src ? src.captain : '') + '" placeholder="In-game name"></div></div>';
+    h += '<div class="f' + hide + '"><label for="team">Team name <b class="req">*</b></label><input id="team" maxlength="30" autocomplete="off" value="' + esc(src ? src.team : '') + '"></div>';
+    h += '<div class="row' + hide + '"><div class="f" style="flex:0 0 34%"><label for="tag">Tag <i class="opt">optional</i></label><input id="tag" maxlength="6" autocomplete="off" value="' + esc(src ? src.tag || '' : '') + '" placeholder="Auto"></div>' +
+      '<div class="f"><label for="cap">Captain <b class="req">*</b></label><input id="cap" maxlength="30" autocomplete="off" value="' + esc(src ? src.captain : '') + '" placeholder="In-game name"></div></div>';
     // The organiser can switch the number off: then the team registers without one.
     if (ev.ask_phone !== false) h += '<div class="row' + hide + '"><div class="f cc"><label for="cc">Code</label><select id="cc">' +
       ['+91', '+92', '+880', '+977', '+94', '+971', '+966', '+974', '+60', '+62', '+63', '+65', '+1', '+44'].map(function (c) { return '<option' + (c === cc ? ' selected' : '') + '>' + c + '</option>'; }).join('') +
-      '</select></div><div class="f"><label for="ph">WhatsApp number</label><input id="ph" inputmode="tel" autocomplete="tel-national" maxlength="16" value="' + esc(num) + '"></div></div>' +
+      '</select></div><div class="f"><label for="ph">WhatsApp number <b class="req">*</b></label><input id="ph" inputmode="tel" autocomplete="tel-national" maxlength="16" value="' + esc(num) + '"></div></div>' +
       '<div class="hint' + hide + '">Only the organiser sees your number.</div>';
     h += '</section>';
     if (ev.ask_players) {
-      h += '<section class="card' + hide + '"><h2>Players <span>in-game names</span></h2><div class="row" style="flex-wrap:wrap">';
+      h += '<section class="card' + hide + '"><h2>Players <span>in-game names · optional</span></h2><div class="row" style="flex-wrap:wrap">';
       for (var i = 0; i < ev.ask_players; i++) {
         h += '<div class="f" style="flex:1 1 45%"><input class="pl" maxlength="24" autocomplete="off" placeholder="' + (i < ev.team_size ? 'Player ' + (i + 1) : 'Substitute') + '" value="' + esc(players[i] || '') + '"></div>';
       }
@@ -289,7 +289,7 @@
     }
     (ev.maps || []).forEach(function (m) {
       var places = (MAPS[m] && MAPS[m].places) || [];
-      h += '<section class="card"><h2>' + esc(mapName(m)) + ' drop <span>tap one</span></h2>';
+      h += '<section class="card"><h2>' + esc(mapName(m)) + ' drop <span>tap one · optional</span></h2>';
       if (places.length > 12) h += '<input class="search" data-map="' + esc(m) + '" placeholder="Search a place" autocomplete="off">';
       h += '<div class="chips" data-map="' + esc(m) + '">' + places.map(function (p) {
         var t = taken[m + '|' + p.toLowerCase()];
@@ -300,7 +300,7 @@
     var proofs = (mine && mine.proofs) || {};
     (ev.tasks || []).forEach(function (t, i) {
       var v = proofs[t.id] || '';
-      h += '<section class="card task" data-id="' + esc(t.id) + '" data-proof="' + esc(t.proof) + '"><h2>Entry task ' + (i + 1) + ' <span>must do</span></h2>' +
+      h += '<section class="card task" data-id="' + esc(t.id) + '" data-proof="' + esc(t.proof) + '"><h2>Entry task ' + (i + 1) + ' <span>required</span></h2>' +
         '<div style="font-size:15px;font-weight:600;margin:-4px 0 10px">' + esc(t.title) + '</div>';
       if (t.link) h += '<a class="btn ghost small" style="margin-bottom:10px" target="_blank" rel="noopener" href="' + esc(/^https?:/i.test(t.link) ? t.link : 'https://' + t.link) + '">Open ' + esc(t.link.replace(/^https?:\/\//i, '').slice(0, 40)) + '</a>';
       if (t.proof === 'tick') h += '<label class="tick"><input type="checkbox" class="pf"' + (v === 'true' ? ' checked' : '') + '> I did it</label>';
@@ -384,6 +384,7 @@
       });
     });
     if (mine) $('#cancel').addEventListener('click', function () { status(ev, mine); });
+    $$('#f input').forEach(function (i) { i.addEventListener('input', function () { i.classList.remove('bad'); }); });
     $('#f').addEventListener('submit', function (e) {
       e.preventDefault();
       var bad = null;
@@ -412,6 +413,7 @@
       var go = $('#go');
       go.disabled = true;
       go.textContent = 'Sending…';
+      go.classList.add('busy');
       var sent = null;
       Promise.all([picking].concat(shooting)).then(function () {
         var p = sent = {
@@ -435,6 +437,7 @@
         return load(ev.code, token);
       }).catch(function (err) {
         go.disabled = false;
+        go.classList.remove('busy');
         go.textContent = mine ? 'Save changes' : 'Register team';
         showErr(says(err, ev));
         if (String(err.message).indexOf('drop_taken:') === 0) refreshTaken(ev, mine, cur);
@@ -446,7 +449,9 @@
     var box = $('.err');
     if (!box) { box = document.createElement('div'); box.className = 'err'; app.insertBefore(box, $('#f')); }
     box.textContent = msg;
-    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    var badField = $('input.bad');
+    if (badField) { badField.focus(); badField.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    else box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   // Another team took a spot while this one was filling the form: grey it out, keep what was typed.
@@ -498,7 +503,7 @@
       '<div class="stat ' + st[0] + '"><span class="dot"></span><b>' + st[1] + '</b>' + (sub ? '<span class="sub">' + sub + '</span>' : '') + '</div>';
     if (mine.status === 'confirmed' && mine.group_link) {
       h += '<div class="idp"><div class="idph">IDP group</div><button class="btn" id="copylink">Copy group link</button>' +
-        '<a class="open" href="' + esc(mine.group_link) + '" rel="noopener">Open group</a></div>';
+        (/^https?:\/\//i.test(mine.group_link) ? '<a class="open" href="' + esc(mine.group_link) + '" rel="noopener">Open group</a>' : '') + '</div>';
     } else if (mine.status === 'pending' || mine.status === 'waiting') {
       h += '<p class="lockd">The IDP group appears here once the organiser approves your team.</p>';
     }
