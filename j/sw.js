@@ -7,3 +7,10 @@ self.addEventListener('notificationclick', function (e) {
     return clients.openWindow(url);
   }));
 });
+
+// A message from the server (reg-notify): the team's status or slot changed.
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { title: 'AimScor', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'AimScor', { body: d.body || '', data: { url: d.url || self.registration.scope }, tag: 'reg-status', renotify: true }));
+});

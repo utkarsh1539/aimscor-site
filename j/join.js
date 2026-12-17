@@ -527,8 +527,10 @@
     } else if (mine.status === 'pending' || mine.status === 'waiting') {
       h += '<p class="lockd">The IDP group appears here once the organiser approves your team.</p>';
     }
+    if (pushSupported() && (mine.status === 'pending' || mine.status === 'waiting' || mine.status === 'confirmed')) h += '<button class="btn ghost" id="pushbtn" style="margin-top:14px">Notify me about my slot</button><p class="hint" id="pushmsg" style="display:none"></p>';
     h += '</section><div class="ttl">' + esc(ev.title || '') + '</div>';
     app.innerHTML = h;
+    pushButton(mine);
     window.scrollTo(0, 0);
 
     var cp = $('#copylink');
@@ -560,6 +562,32 @@
         if (!document.hidden) check();
       });
     }
+  }
+
+  // Phone notifications even when the page is closed: the browser's push address is saved against this team (reg_push_save)
+  // and the server sends a message when the organiser's decision changes. Needs the VAPID public key below.
+  var VAPID_PUBLIC = 'BLnELTMfHoc15EosXtWo44jlDibPvMBvIjpQ3EezhX6qtezISSK8s4Eu30NLvojbBES7eLZQcfeQOPlx3vKC8m8';
+  function pushSupported() { return !DEMO && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function b64u(b64) { var p = '='.repeat((4 - b64.length % 4) % 4), r = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, function (c) { return c.charCodeAt(0); }); }
+  function pushButton(mine) {
+    var b = $('#pushbtn'), m = $('#pushmsg');
+    if (!b) return;
+    var say = function (t) { m.textContent = t; m.style.display = ''; };
+    var done = function () { b.textContent = 'Notifications are on'; b.disabled = true; };
+    swReady().then(function (reg) { return reg && reg.pushManager.getSubscription(); }).then(function (sub) { if (sub && Notification.permission === 'granted') done(); }).catch(function () {});
+    b.addEventListener('click', function () {
+      b.disabled = true;
+      Notification.requestPermission().then(function (perm) {
+        if (perm !== 'granted') throw new Error('Notifications are blocked for this page. Allow them in the browser settings, then tap again.');
+        return swReady();
+      }).then(function (reg) {
+        if (!reg) throw new Error('This browser cannot show notifications.');
+        return reg.pushManager.getSubscription().then(function (sub) { return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUBLIC) }); });
+      }).then(function (sub) {
+        var j = sub.toJSON();
+        return call('reg_push_save', { p_token: mine.token, p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+      }).then(done).catch(function (e) { b.disabled = false; say(e && e.message && e.message.indexOf('Notifications') === 0 ? e.message : 'Could not turn notifications on. Try again.'); });
+    });
   }
 
   // Android Chrome refuses `new Notification()` on a page ("Illegal constructor"): it must go through a service worker.
