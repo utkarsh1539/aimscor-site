@@ -29,6 +29,7 @@ input.bad{border-color:var(--err)}
 .logo-box{width:76px;height:76px;border-radius:18px;background:var(--el);border:1px dashed #5b4a78;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--mu);font-size:11px;cursor:pointer;overflow:hidden;flex:none}
 .logo-box img{width:100%;height:100%;object-fit:cover}
 .logo-box .plus{font-size:24px;color:var(--act);line-height:1}
+.chips.closed{display:none}
 .chips{display:flex;flex-wrap:wrap;gap:7px}
 .chip{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--bd);background:var(--sf);color:var(--soft);cursor:pointer}
 .chip.on{border-color:#7c46c4;background:#2c1a47;color:var(--act);font-weight:600}

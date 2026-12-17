@@ -290,8 +290,8 @@
     (ev.maps || []).forEach(function (m) {
       var places = (MAPS[m] && MAPS[m].places) || [];
       h += '<section class="card"><h2>' + esc(mapName(m)) + ' drop <span>tap one · then the next map</span></h2>';
-      if (places.length > 12) h += '<input class="search" data-map="' + esc(m) + '" placeholder="Search a place" autocomplete="off">';
-      h += '<div class="chips" data-map="' + esc(m) + '">' + places.map(function (p) {
+      h += '<input class="search" data-map="' + esc(m) + '" placeholder="Tap to search and pick your drop spot" autocomplete="off" value="' + esc(own[m] || '') + '">';
+      h += '<div class="chips closed" data-map="' + esc(m) + '">' + places.map(function (p) {
         var t = taken[m + '|' + p.toLowerCase()];
         var on = own[m] && own[m].toLowerCase() === p.toLowerCase();
         return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-place="' + esc(p) + '"' + (t != null ? ' disabled' : '') + '>' + esc(p) + (t != null ? '<small>slot ' + pad(t) + '</small>' : '') + '</button>';
@@ -373,12 +373,26 @@
         var was = b.classList.contains('on');
         box.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('on'); });
         if (!was) b.classList.add('on');
+        var si = app.querySelector('.search[data-map="' + box.dataset.map + '"]');
+        if (si) { si.value = was ? '' : b.dataset.place; si.blur(); }
+        box.classList.add('closed');
         // Picked: move on to the next map's drop spots by itself.
         var sec = box.closest('section'), nx = sec && sec.nextElementSibling;
         if (!was && nx && nx.querySelector('.chips')) setTimeout(function () { nx.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 250);
       });
     });
     $$('.search').forEach(function (s) {
+      // The drop spots show only while the team is in the search box.
+      s.addEventListener('focus', function () {
+        var box = app.querySelector('.chips[data-map="' + this.dataset.map + '"]');
+        this.select();
+        box.querySelectorAll('.chip').forEach(function (c) { c.style.display = ''; });
+        box.classList.remove('closed');
+      });
+      s.addEventListener('blur', function () {
+        var box = app.querySelector('.chips[data-map="' + this.dataset.map + '"]');
+        setTimeout(function () { box.classList.add('closed'); }, 250);
+      });
       s.addEventListener('input', function () {
         var q = this.value.trim().toLowerCase();
         app.querySelectorAll('.chips[data-map="' + this.dataset.map + '"] .chip').forEach(function (c) {
