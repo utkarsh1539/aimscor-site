@@ -289,7 +289,7 @@
     }
     (ev.maps || []).forEach(function (m) {
       var places = (MAPS[m] && MAPS[m].places) || [];
-      h += '<section class="card"><h2>' + esc(mapName(m)) + ' drop <span>tap one · optional</span></h2>';
+      h += '<section class="card"><h2>' + esc(mapName(m)) + ' drop <span>tap one · then the next map</span></h2>';
       if (places.length > 12) h += '<input class="search" data-map="' + esc(m) + '" placeholder="Search a place" autocomplete="off">';
       h += '<div class="chips" data-map="' + esc(m) + '">' + places.map(function (p) {
         var t = taken[m + '|' + p.toLowerCase()];
@@ -373,6 +373,9 @@
         var was = b.classList.contains('on');
         box.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('on'); });
         if (!was) b.classList.add('on');
+        // Picked: move on to the next map's drop spots by itself.
+        var sec = box.closest('section'), nx = sec && sec.nextElementSibling;
+        if (!was && nx && nx.querySelector('.chips')) setTimeout(function () { nx.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 250);
       });
     });
     $$('.search').forEach(function (s) {
@@ -410,6 +413,9 @@
       if (missing) { showErr(says('task:' + missing, ev)); return; }
       var drops = {};
       $$('.chips').forEach(function (box) { var on = box.querySelector('.chip.on'); if (on) drops[box.dataset.map] = on.dataset.place; });
+      var open = null;
+      $$('.chips').forEach(function (box) { if (!box.querySelector('.chip.on') && box.querySelector('.chip:not(:disabled)') && !open) open = box; });
+      if (open) { open.scrollIntoView({ behavior: 'smooth', block: 'center' }); showErr('Pick your drop spot on ' + mapName(open.dataset.map) + '.'); return; }
       var go = $('#go');
       go.disabled = true;
       go.textContent = 'Sending…';
