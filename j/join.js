@@ -21,6 +21,15 @@
   function $(sel) { return app.querySelector(sel); }
   function $$(sel) { return Array.prototype.slice.call(app.querySelectorAll(sel)); }
   function pad(n) { return n == null ? '' : String(n).padStart(2, '0'); }
+  // Same rules as the app (src/logic/drop-maps.ts): names without case and accents, renamed places under today's name.
+  function plain(v) { return String(v || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function nowName(map, name) { var o = MAPS[map] && MAPS[map].old; return (o && o[plain(name)]) || name; }
+  function placeAt(map, name, point) {
+    if (point && point.n === name) return [point.x, point.y];
+    var m = MAPS[map] || { places: [] }, want = plain(nowName(map, name));
+    for (var i = 0; i < m.places.length; i++) if (plain(m.places[i]) === want) return m.at[i];
+    return null;
+  }
   function mapName(id) { return (MAPS[id] && MAPS[id].name) || id; }
   function when(iso) {
     if (!iso) return '';
@@ -49,8 +58,8 @@
   function recall(code) { try { return localStorage.getItem(STORE + code); } catch (e) { return null; } }
   function forget(code) { try { localStorage.removeItem(STORE + code); } catch (e) { /* private mode */ } }
   // The team this phone registered last (any event): the next link's form opens filled in with it.
-  function keepTeam(p) {
-    try { localStorage.setItem(STORE + 'team', JSON.stringify({ team: p.team, tag: p.tag, captain: p.captain, phone: p.phone || (lastTeam() || {}).phone || '', players: p.players })); } catch (e) { /* private mode */ }
+  function keepTeam(p, points) {
+    try { localStorage.setItem(STORE + 'team', JSON.stringify({ team: p.team, tag: p.tag, captain: p.captain, phone: p.phone || (lastTeam() || {}).phone || '', players: p.players, drops: Object.assign({}, (lastTeam() || {}).drops, p.drops), points: Object.assign({}, (lastTeam() || {}).points, points) })); } catch (e) { /* private mode */ }
   }
   function lastTeam() {
     try { var t = JSON.parse(localStorage.getItem(STORE + 'team') || 'null'); return t && t.team ? t : null; } catch (e) { return null; }
@@ -241,12 +250,23 @@
     if (multi(ev) && !mine && !pick && ev.open) return sessionPicker(ev, error);
     var cur = mine ? mine.session || 1 : pick || 1;
     var own = (mine && mine.drops) || {};
-    var taken = {};
-    (ev.taken || []).filter(function (t) { return (t.session || 1) === cur; }).forEach(function (t) {
-      if (own[t.map] && String(own[t.map]).toLowerCase() === String(t.place).toLowerCase()) return;
-      taken[t.map + '|' + String(t.place).toLowerCase()] = t.slot;
-    });
     var known = mine ? null : lastTeam();
+    // The team's spots: its saved ones when editing, else those of its last registration.
+    var from = mine || known || {};
+    spots = {}; takenBy = {};
+    (ev.maps || []).forEach(function (m) {
+      var n = from.drops && from.drops[m];
+      if (n) spots[m] = { n: nowName(m, n), p: (from.points && from.points[m] && from.points[m].n === n && from.points[m]) || null };
+      takenBy[m] = [];
+    });
+    var lost = [];
+    (ev.taken || []).filter(function (t) { return (t.session || 1) === cur; }).forEach(function (t) {
+      if (own[t.map] && plain(own[t.map]) === plain(t.place)) return;
+      if (takenBy[t.map]) takenBy[t.map].push({ n: nowName(t.map, t.place), slot: t.slot });
+    });
+    (ev.maps || []).forEach(function (m) {
+      if (spots[m] && isTaken(m, spots[m].n)) { lost.push(spots[m].n + ' on ' + mapName(m)); delete spots[m]; }
+    });
     var src = mine || known;
     var hide = known ? ' kh' : '';
     var phone = (src && src.phone) || '';
@@ -269,7 +289,7 @@
     }
     if (known) {
       h += '<button type="button" class="known" id="known"><span class="kt"><b>' + esc(known.team) + '</b>' + esc([known.captain, known.phone, known.players && known.players.length ? known.players.length + ' players' : ''].filter(Boolean).join(' · ')) + '</span><span class="ke">Edit</span></button>';
-      h += '<div class="hint known-hint">Filled in from your last registration. Pick your drop' + (ev.ask_logo ? ' and logo' : '') + ' below.</div>';
+      h += '<div class="hint known-hint">Filled in from your last registration. Check your drops' + (ev.ask_logo ? ' and add the logo' : '') + ' below.</div>';
     }
     h += '<div class="f' + hide + '"><label for="team">Team name <b class="req">*</b></label><input id="team" maxlength="30" autocomplete="off" value="' + esc(src ? src.team : '') + '"></div>';
     h += '<div class="row' + hide + '"><div class="f" style="flex:0 0 34%"><label for="tag">Tag <i class="opt">optional</i></label><input id="tag" maxlength="6" autocomplete="off" value="' + esc(src ? src.tag || '' : '') + '" placeholder="Auto"></div>' +
@@ -287,16 +307,12 @@
       }
       h += '</div></section>';
     }
-    (ev.maps || []).forEach(function (m) {
-      var places = (MAPS[m] && MAPS[m].places) || [];
-      h += '<section class="card"><h2>' + esc(mapName(m)) + ' drop <span>tap one · then the next map</span></h2>';
-      h += '<input class="search" data-map="' + esc(m) + '" placeholder="Tap to search and pick your drop spot" autocomplete="off" value="' + esc(own[m] || '') + '">';
-      h += '<div class="chips closed" data-map="' + esc(m) + '">' + places.map(function (p) {
-        var t = taken[m + '|' + p.toLowerCase()];
-        var on = own[m] && own[m].toLowerCase() === p.toLowerCase();
-        return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-place="' + esc(p) + '"' + (t != null ? ' disabled' : '') + '>' + esc(p) + (t != null ? '<small>slot ' + pad(t) + '</small>' : '') + '</button>';
-      }).join('') + '</div></section>';
-    });
+    if ((ev.maps || []).length) {
+      h += '<section class="card"><h2>Where do you drop? <span>on every map</span></h2>';
+      if (lost.length) h += '<div class="note">' + esc(lost.join(', ')) + (lost.length > 1 ? ' are' : ' is') + ' taken by another team. Pick another spot.</div>';
+      if (known && Object.keys(spots).length) h += '<div class="again">\u2713 Filled from your last registration. Tap Change to move.</div>';
+      h += ev.maps.map(function (m) { return '<button type="button" class="drop" data-map="' + esc(m) + '"></button>'; }).join('') + '</section>';
+    }
     var proofs = (mine && mine.proofs) || {};
     (ev.tasks || []).forEach(function (t, i) {
       var v = proofs[t.id] || '';
@@ -366,44 +382,9 @@
         alert(says(e));
       });
     });
-    $$('.chips').forEach(function (box) {
-      box.addEventListener('click', function (e) {
-        var b = e.target.closest('.chip');
-        if (!b || b.disabled) return;
-        var was = b.classList.contains('on');
-        box.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('on'); });
-        if (!was) b.classList.add('on');
-        var si = app.querySelector('.search[data-map="' + box.dataset.map + '"]');
-        if (si) { si.value = was ? '' : b.dataset.place; si.blur(); }
-        box.classList.add('closed');
-        // Picked: move on to the next map's drop spots by itself.
-        var sec = box.closest('section'), nx = sec && sec.nextElementSibling;
-        if (!was && nx && nx.querySelector('.chips')) setTimeout(function () { nx.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 250);
-      });
-    });
-    $$('.search').forEach(function (s) {
-      // The drop spots show only while the team is in the search box.
-      s.addEventListener('focus', function () {
-        var box = app.querySelector('.chips[data-map="' + this.dataset.map + '"]');
-        this.select();
-        box.querySelectorAll('.chip').forEach(function (c) { c.style.display = ''; });
-        box.classList.remove('closed');
-        // Spare room under the page, then the search box goes to the top: the spots show above the keyboard, no scrolling.
-        document.body.classList.add('kb');
-        var me = this;
-        setTimeout(function () { me.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350);
-      });
-      s.addEventListener('blur', function () {
-        setTimeout(function () { document.body.classList.remove('kb'); }, 300);
-        var box = app.querySelector('.chips[data-map="' + this.dataset.map + '"]');
-        setTimeout(function () { box.classList.add('closed'); }, 250);
-      });
-      s.addEventListener('input', function () {
-        var q = this.value.trim().toLowerCase();
-        app.querySelectorAll('.chips[data-map="' + this.dataset.map + '"] .chip').forEach(function (c) {
-          c.style.display = !q || c.dataset.place.toLowerCase().indexOf(q) >= 0 || c.classList.contains('on') ? '' : 'none';
-        });
-      });
+    $$('.drop').forEach(function (b) {
+      paintDrop(b);
+      b.addEventListener('click', function () { pickDrop(b.dataset.map, function () { b.classList.remove('bad'); paintDrop(b); }); });
     });
     if (mine) $('#cancel').addEventListener('click', function () { status(ev, mine); });
     $$('#f input').forEach(function (i) { i.addEventListener('input', function () { i.classList.remove('bad'); }); });
@@ -430,11 +411,15 @@
         proofs[t.dataset.id] = v;
       });
       if (missing) { showErr(says('task:' + missing, ev)); return; }
-      var drops = {};
-      $$('.chips').forEach(function (box) { var on = box.querySelector('.chip.on'); if (on) drops[box.dataset.map] = on.dataset.place; });
-      var open = null;
-      $$('.chips').forEach(function (box) { if (!box.querySelector('.chip.on') && box.querySelector('.chip:not(:disabled)') && !open) open = box; });
-      if (open) { open.scrollIntoView({ behavior: 'smooth', block: 'center' }); showErr('Pick your drop spot on ' + mapName(open.dataset.map) + '.'); return; }
+      var drops = {}, points = {}, open = null;
+      $$('.drop').forEach(function (b) {
+        var m = b.dataset.map, at = spots[m];
+        b.classList.toggle('bad', !at);
+        if (!at) { open = open || b; return; }
+        drops[m] = at.n;
+        if (at.p) points[m] = at.p;
+      });
+      if (open) { showErr('Pick your drop spot on ' + mapName(open.dataset.map) + '.'); open.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       var go = $('#go');
       go.disabled = true;
       go.textContent = 'Sending…';
@@ -457,10 +442,12 @@
       }).then(function (r) {
         var token = mine ? mine.token : r.token;
         remember(ev.code, token);
-        keepTeam(sent);
+        keepTeam(sent, points);
         justRegistered = !mine;
         history.replaceState(null, '', '?e=' + encodeURIComponent(ev.code));
-        return load(ev.code, token);
+        // The team is registered already: without the point only the pin is missing, the spot's name is saved.
+        var pins = (mine && mine.points) || Object.keys(points).length ? call('reg_drop_points', { p_token: token, p_points: points }).catch(function () {}) : Promise.resolve();
+        return pins.then(function () { return load(ev.code, token); });
       }).catch(function (err) {
         go.disabled = false;
         go.classList.remove('busy');
@@ -480,21 +467,144 @@
     else box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  // ------------------------------------------------------------ the drop map
+
+  // spots[map] = { n: name, p: point of a spot of the team's own or null }; takenBy[map] = [{ n, slot }].
+  var spots = {}, takenBy = {};
+  function isTaken(m, n) { return (takenBy[m] || []).filter(function (t) { return plain(t.n) === plain(n); })[0]; }
+  function pinSvg(h) { return '<svg class="pin" aria-hidden="true" width="' + h * 0.74 + '" height="' + h + '" viewBox="0 0 74 100"><path d="M37 98C31 80 2 64 2 37a35 35 0 1 1 70 0c0 27-29 43-35 61z" fill="#9333ea" stroke="#fff" stroke-width="3"/><circle cx="37" cy="37" r="15" fill="#fff"/></svg>'; }
+
+  // One map's button on the form: the piece of map around the spot, its name, Change.
+  function paintDrop(b) {
+    var m = b.dataset.map, d = spots[m], at = d && placeAt(m, d.n, d.p), w = b.clientWidth || 340, h = 140, size = at ? w * 2.2 : w, x = at ? at[0] : 50, y = at ? at[1] : 50;
+    b.style.backgroundImage = 'url(maps/' + m + '.jpg)';
+    b.style.backgroundSize = size + 'px ' + size + 'px';
+    b.style.backgroundPosition = (w / 2 - x * size / 100) + 'px ' + (h * 0.46 - y * size / 100) + 'px';
+    b.innerHTML = (at ? pinSvg(38) : '') + '<span class="bar"><span><small>' + esc(mapName(m)) + '</small><b>' + esc(d ? d.n : 'No spot yet') + '</b></span><i>' + (d ? 'Change' : 'Pick on the map') + '</i></span>';
+  }
+
+  // Full screen: the map moves under a fixed pin. On a known place the button uses it; anywhere else the team names its spot.
+  function pickDrop(m, done) {
+    var M = MAPS[m] || { places: [], at: [] }, d = spots[m], at = d && placeAt(m, d.n, d.p);
+    var c = at ? at.slice() : [50, 50], z = at ? 2.5 : 1.15, name = d && M.places.indexOf(d.n) < 0 ? d.n : '', last = null, back = document.activeElement;
+    var el = document.createElement('div');
+    el.className = 'pick';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', mapName(m) + ' drop');
+    el.innerHTML = '<div class="stage"><div class="map" style="background-image:url(maps/' + esc(m) + '.jpg)">' +
+      M.at.map(function (p, i) { return '<i' + (isTaken(m, M.places[i]) ? ' class="tk"' : '') + ' style="left:' + p[0] + '%;top:' + p[1] + '%"></i>'; }).join('') +
+      (takenBy[m] || []).map(function (t) { var p = placeAt(m, t.n); return p && t.slot ? '<em style="left:' + p[0] + '%;top:' + p[1] + '%">' + pad(t.slot) + '</em>' : ''; }).join('') +
+      '</div>' + pinSvg(74) + '<div class="zoom"><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">\u2212</button></div></div>' +
+      '<div class="find"><div><button type="button" class="bk" aria-label="Back">\u2039</button><input id="find" autocomplete="off" placeholder="Search ' + esc(mapName(m)) + '"></div><div class="found" hidden></div></div><div class="sheet"></div>';
+    document.body.appendChild(el);
+    document.body.classList.add('picking');
+    var st = el.querySelector('.stage'), mp = el.querySelector('.map'), sh = el.querySelector('.sheet'), q = el.querySelector('#find'), list = el.querySelector('.found');
+    function lay() {
+      var s = st.clientWidth * z;
+      c = c.map(function (v) { return Math.min(100, Math.max(0, v)); });
+      mp.style.width = mp.style.height = s + 'px';
+      mp.style.left = st.clientWidth / 2 - c[0] * s / 100 + 'px';
+      mp.style.top = st.clientHeight * 0.52 - c[1] * s / 100 + 'px';
+    }
+    function nearest(x, y) {
+      var best = -1, far = 1e9;
+      M.at.forEach(function (p, i) { var g = Math.hypot(p[0] - x, p[1] - y); if (g < far) { far = g; best = i; } });
+      return [best, far];
+    }
+    // The phone's Back button closes the map, not the page with the filled-in form.
+    history.pushState({ pick: 1 }, '');
+    function gone() { window.removeEventListener('popstate', gone); window.removeEventListener('resize', lay); el.remove(); document.body.classList.remove('picking'); if (back) back.focus({ preventScroll: true }); }
+    function close() { gone(); history.back(); }
+    window.addEventListener('popstate', gone);
+    function use(n, p) { spots[m] = { n: n, p: p }; close(); done(); }
+    // The sheet is drawn again only when the pin reaches another place, so typing is never interrupted.
+    function info() {
+      var n = nearest(c[0], c[1]), on = n[0] >= 0 && n[1] < 1.6, place = M.places[n[0]] || '', id = (on ? '' : '~') + place;
+      if (id === last) return;
+      last = id;
+      var by = on && isTaken(m, place);
+      if (on) {
+        sh.innerHTML = '<b>' + esc(place) + '</b><p' + (by ? ' class="no"' : '') + '>' + (by ? 'Taken' + (by.slot ? ' by slot ' + pad(by.slot) : '') : 'Free') + '</p><button type="button" class="btn"' + (by ? ' disabled' : '') + '>' + (by ? 'Pick another spot' : 'Use ' + esc(place)) + '</button>';
+        sh.querySelector('.btn').onclick = function () { use(place, null); };
+      } else {
+        sh.innerHTML = '<p>' + (place ? 'Near ' + esc(place) : '') + '</p><input id="own" maxlength="24" autocomplete="off" aria-label="Name this spot" placeholder="Name this spot" value="' + esc(name) + '"><p class="no" hidden>That name is taken by another team.</p><button type="button" class="btn">Mark here</button>';
+        var inp = sh.querySelector('#own'), ok = sh.querySelector('.btn'), no = sh.querySelector('.no');
+        var check = function () { name = inp.value; no.hidden = !isTaken(m, name.trim()); ok.disabled = !name.trim() || !no.hidden; };
+        inp.oninput = check;
+        inp.onkeydown = function (e) { if (e.key === 'Enter' && !ok.disabled) ok.click(); };
+        ok.onclick = function () { var v = name.trim(); use(v, { n: v, x: Math.round(c[0] * 10) / 10, y: Math.round(c[1] * 10) / 10 }); };
+        check();
+      }
+      lay();
+    }
+    function go(i) { c = M.at[i].slice(); z = Math.max(z, 2.3); lay(); info(); }
+    function zoom(k) { z = Math.min(5, Math.max(0.95, z * k)); lay(); }
+    var fingers = {}, moved = 0, gap = 0;
+    st.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('button')) return;
+      try { st.setPointerCapture(e.pointerId); } catch (x) { /* old browser */ }
+      if (!Object.keys(fingers).length) moved = 0;
+      fingers[e.pointerId] = [e.clientX, e.clientY];
+      gap = 0;
+      if (document.activeElement) document.activeElement.blur();
+    });
+    st.addEventListener('pointermove', function (e) {
+      var f = fingers[e.pointerId];
+      if (!f) return;
+      var dx = e.clientX - f[0], dy = e.clientY - f[1], ids = Object.keys(fingers), s = st.clientWidth * z;
+      moved += Math.abs(dx) + Math.abs(dy);
+      fingers[e.pointerId] = [e.clientX, e.clientY];
+      c = [c[0] - dx / s * 100 / ids.length, c[1] - dy / s * 100 / ids.length];
+      if (ids.length === 2) {
+        var a = fingers[ids[0]], b = fingers[ids[1]], g = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (gap) z = Math.min(5, Math.max(0.95, z * g / gap));
+        gap = g;
+      }
+      lay(); info();
+    });
+    function up(e) {
+      if (!fingers[e.pointerId]) return;
+      delete fingers[e.pointerId];
+      gap = 0;
+      if (e.type !== 'pointerup' || moved > 8) return;
+      // A tap brings that spot under the pin; close to a place it means the place.
+      var r = mp.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 100, y = (e.clientY - r.top) / r.height * 100, n = nearest(x, y);
+      if (n[1] < 26 / r.width * 100) go(n[0]); else { c = [x, y]; lay(); info(); }
+    }
+    st.addEventListener('pointerup', up);
+    st.addEventListener('pointercancel', up);
+    st.addEventListener('wheel', function (e) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 0.87); }, { passive: false });
+    var zb = el.querySelectorAll('.zoom button');
+    zb[0].onclick = function () { zoom(1.4); };
+    zb[1].onclick = function () { zoom(1 / 1.4); };
+    el.querySelector('.bk').onclick = close;
+    el.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    function search() {
+      var v = plain(q.value);
+      list.innerHTML = M.places.map(function (p, i) { return [p, i]; }).filter(function (p) { return plain(p[0]).indexOf(v) >= 0; }).sort(function (a, b) { return a[0].localeCompare(b[0]); })
+        .map(function (p) { var t = isTaken(m, p[0]); return '<button type="button" data-i="' + p[1] + '">' + esc(p[0]) + (t ? '<small>' + (t.slot ? 'Slot ' + pad(t.slot) : 'Taken') + '</small>' : '') + '</button>'; }).join('');
+      list.hidden = !list.innerHTML;
+    }
+    q.onfocus = q.oninput = search;
+    q.onblur = function () { setTimeout(function () { list.hidden = true; }, 150); };
+    list.onmousedown = function (e) { e.preventDefault(); };
+    list.onclick = function (e) { var b = e.target.closest('button'); if (b) { go(Number(b.dataset.i)); q.value = ''; q.blur(); list.hidden = true; } };
+    window.addEventListener('resize', lay);
+    lay(); info();
+  }
+
   // Another team took a spot while this one was filling the form: grey it out, keep what was typed.
   function refreshTaken(ev, mine, cur) {
     call('reg_public', { p_code: ev.code }).then(function (fresh) {
       if (!fresh) return;
       var own = (mine && mine.drops) || {};
+      Object.keys(takenBy).forEach(function (m) { takenBy[m] = []; });
       (fresh.taken || []).filter(function (t) { return (t.session || 1) === (cur || 1); }).forEach(function (t) {
-        if (own[t.map] && own[t.map].toLowerCase() === String(t.place).toLowerCase()) return;
-        app.querySelectorAll('.chips[data-map="' + t.map + '"] .chip').forEach(function (c) {
-          if (c.dataset.place.toLowerCase() === String(t.place).toLowerCase()) {
-            c.classList.remove('on');
-            c.disabled = true;
-            if (!c.querySelector('small')) c.insertAdjacentHTML('beforeend', '<small>slot ' + pad(t.slot) + '</small>');
-          }
-        });
+        if (own[t.map] && plain(own[t.map]) === plain(t.place)) return;
+        if (takenBy[t.map]) takenBy[t.map].push({ n: nowName(t.map, t.place), slot: t.slot });
       });
+      $$('.drop').forEach(function (b) { var m = b.dataset.map; if (spots[m] && isTaken(m, spots[m].n)) delete spots[m]; paintDrop(b); });
     });
   }
 
@@ -546,7 +656,11 @@
       else window.prompt('Copy the group link', mine.group_link);
     });
     var ed = $('#edit');
-    if (ed) ed.addEventListener('click', function () { form(ev, mine); });
+    if (ed) ed.addEventListener('click', function () {
+      ed.disabled = true;
+      // Where its own spots are; when that can't be read the names are still there, and saving leaves the points alone.
+      call('reg_drop_points', { p_token: mine.token }).then(function (p) { mine.points = p || {}; }, function () {}).then(function () { form(ev, mine); });
+    });
 
     var prev = seenGet(mine.token);
     seenSet(mine.token, mine.status);
@@ -692,6 +806,7 @@
           return done({ token: 'demo', status: D.mine.status, slot: D.mine.slot });
         }
         if (fn === 'reg_mine') return done(D.mine);
+        if (fn === 'reg_drop_points') { if (args.p_points) D.points = args.p_points; return done(D.points || {}); }
         if (fn === 'reg_withdraw') { D.mine.status = 'withdrawn'; return done(D.mine); }
         fail(new Error('not_found'));
       }, 250);

@@ -29,13 +29,6 @@ input.bad{border-color:var(--err)}
 .logo-box{width:76px;height:76px;border-radius:18px;background:var(--el);border:1px dashed #5b4a78;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--mu);font-size:11px;cursor:pointer;overflow:hidden;flex:none}
 .logo-box img{width:100%;height:100%;object-fit:cover}
 .logo-box .plus{font-size:24px;color:var(--act);line-height:1}
-.chips.closed{display:none}
-.chips{display:flex;flex-wrap:wrap;gap:7px}
-.chip{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--bd);background:var(--sf);color:var(--soft);cursor:pointer}
-.chip.on{border-color:#7c46c4;background:#2c1a47;color:var(--act);font-weight:600}
-.chip:disabled{opacity:.42;cursor:default}
-.chip small{font-size:10.5px;color:var(--fa);margin-left:3px}
-.search{margin:2px 0 10px}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:52px;border:0;border-radius:26px;background:var(--ac);color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer;text-decoration:none}
 .btn:disabled{opacity:.6}
 .btn.wa{background:var(--wa);color:#062b14}
@@ -116,5 +109,26 @@ label .req{color:var(--err);font-weight:600}
 input.bad{border-color:var(--err);background:#1c1014}
 @media (prefers-reduced-motion:reduce){.spin,.btn.busy::before{animation-duration:2.4s}}
 
-body.kb{padding-bottom:70vh}.search{scroll-margin-top:12px}
 .popbox .ic.bell{background:#2c1a47;border-color:#7c46c4;color:var(--act)}.popbox .btn+.btn{margin-top:10px}
+.again{color:#86efac;font-size:13px;margin:-2px 0 10px}
+.drop{position:relative;display:block;width:100%;height:140px;padding:0;margin-bottom:10px;border:1px solid var(--bd);border-radius:16px;overflow:hidden;background:var(--sf) no-repeat;color:var(--tx);font:inherit;text-align:left;cursor:pointer}
+.drop.bad{border-color:var(--err)}
+.pin{position:absolute;left:50%;transform:translate(-50%,-100%);filter:drop-shadow(0 3px 4px rgba(0,0,0,.55));pointer-events:none}
+.drop .pin{top:46%}
+.drop .bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding:26px 12px 10px;background:linear-gradient(transparent,#08070d 75%)}
+.drop .bar>span{min-width:0}.drop small{display:block;font-size:12px;color:var(--soft)}.drop b{display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop i{flex:none;font-style:normal;font-weight:600;font-size:14px;background:#f3f2f6;color:#111;border-radius:10px;padding:7px 12px}
+body.picking{overflow:hidden}
+.pick{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--bg);max-width:520px;margin:0 auto}
+.stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:grab}
+.stage .map{position:absolute;background-size:100% 100%}
+.map i{position:absolute;width:12px;height:12px;margin:-6px;border-radius:50%;background:#fff;border:2px solid #37304a}.map i.tk{background:#ff9fb0}
+.map em{position:absolute;transform:translate(-50%,8px);background:#7f1d3a;border-radius:7px;padding:2px 6px;font:600 12.5px/1.3 system-ui,sans-serif}
+.stage>.pin{top:52%}
+.zoom{position:absolute;right:12px;bottom:32px;display:grid;gap:8px}.zoom button{width:46px;height:46px;border-radius:14px;border:1px solid var(--bd);background:var(--sf);color:var(--tx);font-size:22px;cursor:pointer}
+.find{position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;right:12px}.find>div:first-child{display:flex;align-items:center;height:52px;border:1px solid var(--bd);border-radius:26px;background:var(--sf);padding:0 6px}
+.find .bk{width:44px;height:44px;border:0;background:none;color:var(--tx);font-size:28px;line-height:1;cursor:pointer}.find input{border:0;background:none;padding:0;height:48px}
+.found{margin-top:6px;max-height:240px;overflow:auto;border:1px solid var(--bd);border-radius:18px;background:var(--sf)}.found[hidden]{display:none}
+.found button{display:flex;justify-content:space-between;width:100%;min-height:48px;align-items:center;padding:0 18px;border:0;background:none;color:var(--tx);font:inherit;font-size:16px;text-align:left;cursor:pointer}.found small{color:#ff9fb0;font-size:13px}
+.sheet{position:relative;margin-top:-18px;padding:16px 16px calc(16px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;background:var(--sf)}
+.sheet b{display:block;font-size:20px}.sheet p{margin:0 0 12px;color:var(--mu);font-size:14px}.sheet p.no{color:#ff9fb0}.sheet p[hidden]{display:none}.sheet input{background:var(--bg);margin-bottom:12px}
