@@ -308,7 +308,7 @@
       h += '</div></section>';
     }
     if ((ev.maps || []).length) {
-      h += '<section class="card"><h2>Where do you drop? <span>on every map</span></h2>';
+      h += '<section class="card"><h2>Where do you drop? <span>optional</span></h2>';
       if (lost.length) h += '<div class="note">' + esc(lost.join(', ')) + (lost.length > 1 ? ' are' : ' is') + ' taken by another team. Pick another spot.</div>';
       if (known && Object.keys(spots).length) h += '<div class="again">\u2713 Filled from your last registration. Tap Change to move.</div>';
       h += ev.maps.map(function (m) { return '<button type="button" class="drop" data-map="' + esc(m) + '"></button>'; }).join('') + '</section>';
@@ -384,7 +384,7 @@
     });
     $$('.drop').forEach(function (b) {
       paintDrop(b);
-      b.addEventListener('click', function () { pickDrop(b.dataset.map, function () { b.classList.remove('bad'); paintDrop(b); }); });
+      b.addEventListener('click', function () { pickDrop(b.dataset.map, function () { paintDrop(b); }); });
     });
     if (mine) $('#cancel').addEventListener('click', function () { status(ev, mine); });
     $$('#f input').forEach(function (i) { i.addEventListener('input', function () { i.classList.remove('bad'); }); });
@@ -411,15 +411,13 @@
         proofs[t.dataset.id] = v;
       });
       if (missing) { showErr(says('task:' + missing, ev)); return; }
-      var drops = {}, points = {}, open = null;
+      var drops = {}, points = {};
       $$('.drop').forEach(function (b) {
         var m = b.dataset.map, at = spots[m];
-        b.classList.toggle('bad', !at);
-        if (!at) { open = open || b; return; }
+        if (!at) return; // a drop spot is optional
         drops[m] = at.n;
         if (at.p) points[m] = at.p;
       });
-      if (open) { showErr('Pick your drop spot on ' + mapName(open.dataset.map) + '.'); open.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       var go = $('#go');
       go.disabled = true;
       go.textContent = 'Sending…';
