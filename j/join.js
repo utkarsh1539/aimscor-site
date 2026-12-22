@@ -458,6 +458,7 @@
         var token = mine ? mine.token : r.token;
         remember(ev.code, token);
         keepTeam(sent);
+        justRegistered = !mine;
         history.replaceState(null, '', '?e=' + encodeURIComponent(ev.code));
         return load(ev.code, token);
       }).catch(function (err) {
@@ -532,10 +533,10 @@
     } else if (mine.status === 'pending' || mine.status === 'waiting') {
       h += '<p class="lockd">The IDP group appears here once the organiser approves your team.</p>';
     }
-    if (pushSupported() && (mine.status === 'pending' || mine.status === 'waiting' || mine.status === 'confirmed')) h += '<button class="btn ghost" id="pushbtn" style="margin-top:14px">Notify me about my slot</button><p class="hint" id="pushmsg" style="display:none"></p>';
+    if (pushFits(mine)) h += '<button class="btn ghost" id="pushbtn" style="margin-top:14px">Notify me about my slot</button><p class="hint" id="pushmsg" style="display:none"></p>';
     h += '</section><div class="ttl">' + esc(ev.title || '') + '</div>';
     app.innerHTML = h;
-    pushButton(mine);
+    pushButton(ev, mine);
     window.scrollTo(0, 0);
 
     var cp = $('#copylink');
@@ -555,7 +556,8 @@
       var check = function () {
         call('reg_mine', { p_token: mine.token }).then(function (m) {
           if (!m || m.status === mine.status) return;
-          if (m.status === 'confirmed' && window.Notification && Notification.permission === 'granted') {
+          // With notifications on, the server's message comes anyway.
+          if (m.status === 'confirmed' && !pushOn && window.Notification && Notification.permission === 'granted') {
             notifyApproved(m.team + ' is approved!', 'You can now access the IDP Group.', location.href);
           }
           load(ev.code, mine.token);
@@ -569,39 +571,34 @@
     }
   }
 
-  // Phone notifications even when the page is closed: the browser's push address is saved against this team (reg_push_save)
-  // and the server sends a message when the organiser's decision changes. Needs the VAPID public key below.
-  var VAPID_PUBLIC = 'BLnELTMfHoc15EosXtWo44jlDibPvMBvIjpQ3EezhX6qtezISSK8s4Eu30NLvojbBES7eLZQcfeQOPlx3vKC8m8';
-  function pushSupported() { return !DEMO && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
-  function b64u(b64) { var p = '='.repeat((4 - b64.length % 4) % 4), r = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, function (c) { return c.charCodeAt(0); }); }
-  function pushButton(mine) {
+  // Phone notifications even when the page is closed (push.js): saved against this team, sent when the organiser decides.
+  var PUSH = window.aimscorPush || { supported: function () { return false; }, worker: function () { return Promise.resolve(null); } }; // an old saved copy of the page has no push.js
+  var pushOn = false, justRegistered = false;
+  function pushFits(mine) { return !DEMO && PUSH.supported() && (mine.status === 'pending' || mine.status === 'waiting' || mine.status === 'confirmed'); }
+  function pushButton(ev, mine) {
+    var offer = justRegistered;
+    justRegistered = false;
+    pushOn = false;
     var b = $('#pushbtn'), m = $('#pushmsg');
     if (!b) return;
-    var say = function (t) { m.textContent = t; m.style.display = ''; };
-    var done = function () { b.textContent = 'Notifications are on'; b.disabled = true; };
-    swReady().then(function (reg) { return reg && reg.pushManager.getSubscription(); }).then(function (sub) { if (sub && Notification.permission === 'granted') done(); }).catch(function () {});
+    var save = function (s) { return call('reg_push_save', { p_token: mine.token, p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth }); };
+    var done = function () { pushOn = true; b.textContent = 'Notifications are on'; b.disabled = true; m.style.display = 'none'; };
     b.addEventListener('click', function () {
       b.disabled = true;
-      Notification.requestPermission().then(function (perm) {
-        if (perm !== 'granted') throw new Error('Notifications are blocked for this page. Allow them in the browser settings, then tap again.');
-        return swReady();
-      }).then(function (reg) {
-        if (!reg) throw new Error('This browser cannot show notifications.');
-        return reg.pushManager.getSubscription().then(function (sub) { return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUBLIC) }); });
-      }).then(function (sub) {
-        var j = sub.toJSON();
-        return call('reg_push_save', { p_token: mine.token, p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
-      }).then(done).catch(function (e) { b.disabled = false; say(e && e.message && e.message.indexOf('Notifications') === 0 ? e.message : 'Could not turn notifications on. Try again.'); });
+      PUSH.turnOn(save).then(done, function (e) { b.disabled = false; m.textContent = e.message; m.style.display = ''; });
     });
+    // Allowed before (for another team): this team is added without asking again.
+    if (Notification.permission === 'granted') return void PUSH.turnOn(save).then(done, function () {});
+    if (offer && Notification.permission === 'default') {
+      PUSH.offer(mine.status === 'confirmed' ? 'You are in! Get told about changes?' : 'Get told when you are approved?',
+        'Your phone shows a notification when the organiser of ' + (ev.title || 'this tournament') + (mine.status === 'confirmed' ? ' changes your slot.' : ' accepts your team, also when this page is closed.'), save)
+        .then(function (on) { if (on) done(); });
+    }
   }
 
-  // Android Chrome refuses `new Notification()` on a page ("Illegal constructor"): it must go through a service worker.
-  function swReady() {
-    return 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).catch(function () { return null; }) : Promise.resolve(null);
-  }
   function notifyApproved(title, body, url) {
     var opts = { body: body, data: { url: url }, tag: 'approved', requireInteraction: true };
-    swReady().then(function (reg) {
+    PUSH.worker().then(function (reg) {
       if (reg) return reg.showNotification(title, opts);
       new Notification(title, opts);
     }).catch(function () { /* notifications blocked: the page itself still shows the approval */ });

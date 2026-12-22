@@ -117,3 +117,4 @@ input.bad{border-color:var(--err);background:#1c1014}
 @media (prefers-reduced-motion:reduce){.spin,.btn.busy::before{animation-duration:2.4s}}
 
 body.kb{padding-bottom:70vh}.search{scroll-margin-top:12px}
+.popbox .ic.bell{background:#2c1a47;border-color:#7c46c4;color:var(--act)}.popbox .btn+.btn{margin-top:10px}

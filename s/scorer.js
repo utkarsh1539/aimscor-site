@@ -10,6 +10,7 @@
   var files = [];
   var match = 1;
   var info = null;
+  var sending = false;
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function $(s) { return app.querySelector(s); }
@@ -80,11 +81,12 @@
   function sendMatch(m, blobs, bar) {
     var n = 0, was = match;
     match = m;
+    sending = true;
     return Promise.all(blobs.map(function (b) { return upload(b).then(function (p) { n++; if (bar) bar.firstChild.style.width = Math.round((n / blobs.length) * 100) + '%'; return p; }); }))
       .then(function (paths) { match = was; return call('score_add', { p_code: code, p_match: m, p_paths: paths }); })
       .then(function () { return keep(m, blobs); })
       .then(function () { return Promise.all([call('score_public', { p_code: code }), keptList()]); })
-      .then(function (r) { info = r[0]; onPhone = r[1]; });
+      .then(function (r) { info = r[0]; onPhone = r[1]; sending = false; }, function (e) { match = was; sending = false; throw e; });
   }
 
   function render(msg, ok) {
@@ -102,19 +104,7 @@
       '<label class="shot">+ Add screenshots<input type="file" id="pick" accept="image/*" multiple hidden></label>' +
       '<div class="bar" id="bar" hidden><i></i></div></section>';
     h += '<button class="btn" id="send"' + (files.length ? '' : ' disabled') + '>Send match ' + match + ' to the organiser</button>';
-    var ms = {};
-    Object.keys(done).forEach(function (m) { ms[m] = 1; });
-    onPhone.forEach(function (m) { ms[m] = 1; });
-    var list = Object.keys(ms).map(Number).sort(function (a, b) { return a - b; });
-    if (list.length) {
-      h += '<section class="card" style="margin-top:12px"><h2>Sent <span>kept on this phone</span></h2>' + list.map(function (m) {
-        var used = sent.filter(function (u) { return u.match === m && u.used; }).length;
-        var here = onPhone.indexOf(m) >= 0;
-        var st = done[m] ? (used ? 'scanned \u2713' : 'waiting for the organiser') : 'not sent';
-        return '<div class="sent" style="align-items:center;gap:8px"><span style="flex:1"><b>M' + m + '</b> <span style="color:' + (used ? 'var(--ok)' : 'var(--mu)') + ';font-size:12.5px">' + st + '</span></span>' +
-          (here ? '<button class="chip" data-again="' + m + '">Send again</button><button class="chip" data-del="' + m + '" style="color:var(--err)">Delete</button>' : '') + '</div>';
-      }).join('') + '<div class="hint" style="margin:8px 0 0 2px">Did the organiser miss a match? Tap Send again for that match only. Delete removes it from this phone.</div></section>';
-    }
+    h += '<div id="list"></div>';
     app.innerHTML = h;
     $('#minus').onclick = function () { match = Math.max(1, match - 1); render(); };
     $('#plus').onclick = function () { match = Math.min(50, match + 1); render(); };
@@ -127,8 +117,45 @@
       var btn = this, bar = $('#bar'), m = match;
       btn.disabled = true; btn.textContent = 'Sending…'; bar.hidden = false;
       sendMatch(m, files.map(function (f) { return f.file; }), bar)
-        .then(function () { files = []; match = m + 1; render('Match ' + m + ' sent. The organiser\u2019s app reads it and updates the points table.', true); })
+        .then(function () { files = []; match = m + 1; render('Match ' + m + ' sent. See below when it is done.', true); offerPush(); })
         .catch(function (e) { render(says(e)); });
+    };
+    list();
+  }
+
+  // ---------------------------------------------------------- what became of each match
+  // Written by the organiser's phone (supabase/migrations/20261222000000_alerts.sql): [text, colour].
+  function stateOf(u) {
+    if (!u) return ['not sent', 'var(--mu)'];
+    if (u.used || u.status === 'saved' || u.why === 'already_saved') return ['done \u2713', 'var(--ok)'];
+    if (u.status === 'failed') return [u.why === 'other_game' ? 'These are from another game. Send the right screenshots.' : 'No result screen was found. Send all result pages and the lobby again.', 'var(--err)'];
+    if (u.status === 'reading') return ['being read now\u2026', 'var(--act)'];
+    if (u.status === 'check') return [u.why === 'missing_teams' ? 'The organiser is checking: some teams are missing. If you left out a page, send all pages again.' : 'The organiser is checking it', '#fde68a'];
+    return ['waiting for the organiser', 'var(--mu)'];
+  }
+  function latest() {
+    var by = {};
+    (info.uploads || []).forEach(function (u) { by[u.match] = u; }); // oldest first: the last send of a match counts
+    return by;
+  }
+  function list() {
+    var box = $('#list');
+    if (!box) return;
+    var by = latest(), ms = {};
+    Object.keys(by).forEach(function (m) { ms[m] = 1; });
+    onPhone.forEach(function (m) { ms[m] = 1; });
+    var all = Object.keys(ms).map(Number).sort(function (a, b) { return a - b; });
+    if (!all.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<section class="card" style="margin-top:12px"><h2>Sent <span>kept on this phone</span></h2>' + all.map(function (m) {
+      var st = stateOf(by[m]);
+      return '<div class="sent" style="align-items:center;gap:8px"><span style="flex:1"><b>M' + m + '</b> <span style="color:' + st[1] + ';font-size:12.5px">' + st[0] + '</span></span>' +
+        (onPhone.indexOf(m) >= 0 ? '<button class="chip" data-again="' + m + '">Send again</button><button class="chip" data-del="' + m + '" style="color:var(--err)">Delete</button>' : '') + '</div>';
+    }).join('') + '<div class="hint" style="margin:8px 0 0 2px">Did the organiser miss a match? Tap Send again for that match only. Delete removes it from this phone.</div>' +
+      (!DEMO && PUSH.supported() && !pushOn ? '<button class="btn ghost" id="tell" style="margin-top:12px">Tell me if something is wrong</button><p class="hint" id="tellmsg" style="display:none"></p>' : '') + '</section>';
+    var tell = $('#tell');
+    if (tell) tell.onclick = function () {
+      tell.disabled = true;
+      PUSH.turnOn(savePush).then(function () { pushOn = true; render('You get a notification when a match needs something from you.', true); }, function (e) { tell.disabled = false; $('#tellmsg').textContent = e.message; $('#tellmsg').style.display = ''; });
     };
     Array.prototype.forEach.call(app.querySelectorAll('[data-again]'), function (b) {
       b.onclick = function () {
@@ -149,6 +176,32 @@
     });
   }
 
+  // While a match waits or is being read, the list is asked for again every 8 seconds (the page's forms are left alone).
+  setInterval(function () {
+    if (document.hidden || !info || !info.active || sending) return;
+    var by = latest();
+    if (!Object.keys(by).some(function (m) { return !by[m].used && by[m].why !== 'already_saved' && (!by[m].status || by[m].status === 'reading' || by[m].status === 'check'); })) return;
+    call('score_public', { p_code: code }).then(function (j) {
+      if (!j || sending || JSON.stringify(j.uploads) === JSON.stringify(info.uploads)) return;
+      info = j;
+      list();
+    }, function () {});
+  }, 8000);
+
+  var pushOn = false;
+  var PUSH = window.aimscorPush || { supported: function () { return false; }, worker: function () { return Promise.resolve(null); } }; // an old saved copy of the page has no push.js
+  function savePush(s) { return call('score_push_save', { p_code: code, p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth }); }
+  // After the first match is sent: the pop-up that offers notifications, once per link on this phone.
+  function offerPush() {
+    if (DEMO || !PUSH.supported()) return;
+    if (Notification.permission === 'granted') return void PUSH.turnOn(savePush).then(function () { pushOn = true; list(); }, function () {});
+    var k = 'aimscor-scorer-asked:' + code, asked = true;
+    try { asked = !!localStorage.getItem(k); localStorage.setItem(k, '1'); } catch (e) { /* private window: the button in the list stays */ }
+    if (asked || Notification.permission !== 'default') return;
+    PUSH.offer('Get told if something is wrong?', 'Your phone shows a notification when a match could not be read or a page is missing, also when this page is closed.', savePush)
+      .then(function (on) { if (on) { pushOn = true; list(); } });
+  }
+
   function start() {
     if (!code) { app.innerHTML = '<div class="win"><div class="ic no">!</div><h1>Open the scorer link the organiser sent you.</h1></div>'; return; }
     call('score_public', { p_code: code }).then(function (j) {
@@ -158,8 +211,9 @@
     }).then(function (j) {
       var last = 0;
       (j.uploads || []).forEach(function (u) { last = Math.max(last, u.match); });
-      match = last + 1;
+      match = Number(Q.get('m')) || last + 1; // a tapped notification opens its match
       render();
+      if (last && !DEMO && PUSH.supported() && Notification.permission === 'granted') offerPush();
     }).catch(function (e) { app.innerHTML = '<div class="win"><div class="ic no">!</div><h1>' + esc(says(e)) + '</h1></div>'; });
   }
 

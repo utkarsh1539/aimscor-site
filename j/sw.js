@@ -12,5 +12,5 @@ self.addEventListener('notificationclick', function (e) {
 self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { title: 'AimScor', body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'AimScor', { body: d.body || '', data: { url: d.url || self.registration.scope }, tag: 'reg-status', renotify: true }));
+  e.waitUntil(self.registration.showNotification(d.title || 'AimScor', { body: d.body || '', data: { url: d.url || self.registration.scope }, tag: d.tag || 'reg-status', renotify: true }));
 });
