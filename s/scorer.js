@@ -44,8 +44,10 @@
     img.onerror = () => { URL.revokeObjectURL(img.src); fail(new Error('shots')); };
     img.src = URL.createObjectURL(blob);
   });
+  // Made smaller one at a time (each full picture takes a lot of memory on a small phone); they go up several at once.
+  let shrinking = Promise.resolve();
   async function upload(m, blob, progress) {
-    const body = await small(blob);
+    const body = await (shrinking = shrinking.catch(() => {}).then(() => small(blob)));
     const path = `${info.id}/m${m}-${crypto.randomUUID ? crypto.randomUUID() : Date.now() + Math.random().toString(36).slice(2)}.jpg`;
     if (DEMO) { await new Promise((r) => setTimeout(r, 400)); return path; }
     return new Promise((done, fail) => {
@@ -58,7 +60,6 @@
       x.send(body);
     });
   }
-  // Two at a time: more would use too much memory on a small phone.
   let busy = 0;
   const queue = [];
   function start(m, f) {
@@ -71,7 +72,7 @@
     pump();
   }
   function pump() {
-    while (busy < 2 && queue.length) { busy++; queue.shift()().finally(() => { busy--; pump(); }); }
+    while (busy < 5 && queue.length) { busy++; queue.shift()().finally(() => { busy--; pump(); }); }
   }
   async function sent(m, paths, blobs) {
     await call('score_add', { p_code: code, p_match: m, p_paths: paths });
@@ -100,7 +101,7 @@
     try {
       const blobs = await kept(m), up = [];
       if (!(blobs && blobs.length)) throw new Error('gone');
-      for (const b of blobs) up.push(await upload(m, b, () => {}));
+      up.push(...await Promise.all(blobs.map((b) => upload(m, b, () => {}))));
       await sent(m, up, blobs);
     } catch (e) { message = says(e); }
     sending = 0; render();
