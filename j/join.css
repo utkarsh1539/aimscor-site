@@ -55,6 +55,7 @@ input.bad{border-color:var(--err)}
 .t .lg img{width:100%;height:100%;object-fit:cover}
 .t .n{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .link{background:none;border:0;color:var(--err);font:inherit;font-size:13.5px;margin:14px auto 4px;display:block;cursor:pointer}
+.safe{max-width:520px;margin:0 auto;padding:0 16px 10px;text-align:center;color:var(--mu);font-size:12.5px}
 .foot{max-width:520px;margin:0 auto;padding:6px 16px 28px;display:flex;gap:16px;justify-content:center;color:var(--fa);font-size:12.5px}
 .foot a{color:var(--mu);text-decoration:none}
 .ad{display:block;text-align:center;font-size:12.5px;color:var(--mu);margin:14px 0 0;text-decoration:none}

@@ -181,7 +181,7 @@
     else if (many) state = '<b>' + sessionsOf(ev).length + ' sessions</b> · pick yours below';
     else state = (free ? '<b>Registration is open</b>' : '<b>Full</b> · new teams join the waiting list') + (closes ? ' · closes in ' + esc(closes) : '');
     return '<section class="hero"><h1>' + esc(ev.title) + '</h1>' +
-      '<div class="by">' + esc([ev.org && 'by ' + ev.org, ev.game, ev.team_size === 4 ? 'Squad' : ev.team_size === 2 ? 'Duo' : ev.team_size === 1 ? 'Solo' : ''].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="by">' + esc([ev.org && 'by ' + ev.org, ev.game === 'FREEFIRE' ? 'Free Fire' : ev.game, ev.team_size === 4 ? 'Squad' : ev.team_size === 2 ? 'Duo' : ev.team_size === 1 ? 'Solo' : ''].filter(Boolean).join(' · ')) + '</div>' +
       (ev.description ? '<div class="desc">' + esc(ev.description) + '</div>' : '') +
       '<div class="meta">' +
       (at && !many ? '<div><div class="x">' + (multi(ev) ? esc(se.name) : 'Match') + '</div><div class="y">' + esc(when(at)) + '</div></div>' : '') +
