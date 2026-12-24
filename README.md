@@ -1,8 +1,8 @@
 # AimScor site
 
-Public pages for the AimScor Android app, served by GitHub Pages:
+Public pages for the AimScor Android app, served at aimscor.pages.dev:
 
-- [Privacy policy](https://utkarsh1539.github.io/aimscor-site/privacy.html)
-- [Delete your account](https://utkarsh1539.github.io/aimscor-site/delete-account.html)
+- [Privacy policy](https://aimscor.pages.dev/privacy.html)
+- [Delete your account](https://aimscor.pages.dev/delete-account.html)
 
 Source of truth: `site/` in the app repo.
