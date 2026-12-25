@@ -33,11 +33,31 @@
     }).filter((l) => /[\p{L}\p{N}]/u.test(l));
   }
 
+  // The slot list as a poster (gfx.js): made again whenever the list, the lobby or the design changes.
+  let design = '', files = [], urls = [], turn = 0;
+  try { design = localStorage.getItem('gfx') || ''; } catch { /* no storage: the first design */ }
+  async function poster() {
+    const s = page.sessions[cur], mine = ++turn, at = s.at && new Date(s.at), day = (o) => (at ? at.toLocaleString('en-IN', o) : '');
+    files = [];
+    let blobs = null;
+    try {
+      blobs = await AimGfx.posters(design, { title: page.title, org: page.org || '', date: day({ weekday: 'short', day: 'numeric', month: 'short' }).replace(',', ' ·'), time: page.sessions.length > 1 ? s.name : day({ hour: 'numeric', minute: '2-digit' }) }, s.slots);
+    } catch { /* said below */ }
+    if (mine !== turn || !$('#pics')) return;
+    if (!blobs) { $('#pics').innerHTML = '<div class="note">The poster could not be made. Check your internet and pick a design again.</div>'; return; }
+    urls.forEach((u) => URL.revokeObjectURL(u)); urls = blobs.map((b) => URL.createObjectURL(b));
+    files = blobs.map((b, i) => new File([b], `slot-list${blobs.length > 1 ? `-${i + 1}` : ''}.jpg`, { type: 'image/jpeg' }));
+    $('#pics').innerHTML = urls.map((u, i) => `<img src="${u}" alt="Slot list poster${urls.length > 1 ? ` ${i + 1} of ${urls.length}` : ''}">`).join('');
+    $('#save').disabled = false; $('#share').hidden = !(navigator.canShare && navigator.canShare({ files }));
+  }
+  const save = () => files.forEach((f, i) => { const a = document.createElement('a'); a.href = urls[i]; a.download = f.name; a.click(); });
+
   const when = (at) => (at ? new Date(at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
   const label = () => { const n = names(text).length; return busy ? 'Adding…' : n ? `Add ${count(n)}` : 'Add teams'; };
 
   function draw() {
-    const s = page.sessions[cur], free = s.slots.filter((x) => x.free).length, r = result;
+    const s = page.sessions[cur], free = s.slots.filter((x) => x.free).length, r = result, looks = AimGfx.designs(s.slots.length);
+    if (!looks.some((d) => d.id === design)) design = looks[0].id;
     app.innerHTML = `
       <div class="hero"><h1>${esc(page.title)}</h1><div class="by">${esc([page.org, when(s.at)].filter(Boolean).join(' · '))}</div>
       ${page.sessions.length > 1 ? `<div class="tabs">${page.sessions.map((x, i) => `<button data-s="${i}" class="${i === cur ? 'on' : ''}" aria-pressed="${i === cur}">${esc(x.name)}</button>`).join('')}</div>` : ''}</div>
@@ -52,9 +72,19 @@
         : `<div class="card"><h2>Add your teams <span>${free} ${free === 1 ? 'slot' : 'slots'} free</span></h2>
           <label for="list">Team names, one per line</label><textarea id="list" placeholder="Type or paste your team names">${esc(text)}</textarea>
           <button class="btn${busy ? ' busy' : ''}" id="go" ${busy || !names(text).length ? 'disabled' : ''}>${label()}</button></div>`}
+      <div class="card gfx"><h2>Slot list poster</h2>
+      <div class="tabs looks">${looks.map((d) => `<button data-d="${d.id}" class="${d.id === design ? 'on' : ''}" aria-pressed="${d.id === design}">${esc(d.name)}</button>`).join('')}</div>
+      <div id="pics">${urls.length ? urls.map((u) => `<img src="${u}" alt="">`).join('') : '<img alt="">'}</div>
+      <div class="acts"><button class="btn" id="share" hidden>Share</button><button class="btn ghost" id="save" disabled>Save picture</button></div></div>
       <div class="card"><h2>Slot list <span>${s.slots.length - free} of ${s.slots.length} taken</span></h2>
       <div class="teams">${s.slots.map((x) => `<div class="t${x.free ? ' free' : ''}"><div class="s">${two(x.slot)}</div><div class="n">${x.free ? 'Free' : esc(x.team)}</div>${x.mine ? '<em>Added here</em>' : ''}</div>`).join('')}</div></div>`;
     app.querySelectorAll('[data-s]').forEach((b) => { b.onclick = () => { cur = +b.dataset.s; result = null; error = ''; draw(); }; });
+    app.querySelectorAll('[data-d]').forEach((b) => { b.onclick = () => {
+      design = b.dataset.d; try { localStorage.setItem('gfx', design); } catch { /* only for this visit */ }
+      app.querySelectorAll('[data-d]').forEach((x) => { x.className = x === b ? 'on' : ''; x.setAttribute('aria-pressed', x === b); }); poster();
+    }; });
+    $('#save').onclick = save; $('#share').onclick = () => navigator.share({ files }).catch(() => {});
+    poster();
     if ($('#list')) $('#list').oninput = (e) => { text = e.target.value; $('#go').textContent = label(); $('#go').disabled = !names(text).length; };
     if ($('#go')) $('#go').onclick = add;
     if ($('#copy')) $('#copy').onclick = (e) => navigator.clipboard.writeText(r.no_slot.join('\n')).then(() => { e.target.textContent = 'Copied'; }, () => { e.target.textContent = 'Could not copy'; });
