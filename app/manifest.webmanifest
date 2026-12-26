@@ -1,0 +1,2 @@
+{ "name": "AimScor", "short_name": "AimScor", "id": "/app/", "start_url": "/app/", "scope": "/app/", "display": "standalone", "orientation": "portrait",
+  "background_color": "#0E1013", "theme_color": "#0E1013", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }
