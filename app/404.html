@@ -30,6 +30,44 @@
     <noscript> You need to enable JavaScript to run this app. </noscript>
     <!-- The root element for your Expo app. -->
     <div id="root"></div>
+<!-- What shows until the app draws its first screen. A file lost on the way left an iPhone on an empty dark page: try again by itself twice, then say why, with a button. -->
+<div id="boot" role="status"><img src="/app/icon.png" alt="" width="72" height="72"><b>AimScor</b><p>Opening…</p><button type="button" hidden>Try again</button><small></small></div>
+<style>#boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;box-sizing:border-box;text-align:center;color:#F4F5F7;font:16px/1.45 system-ui,sans-serif}#boot[hidden]{display:none}#boot img{border-radius:18px}#boot b{font-size:24px}#boot p{margin:0;color:#B9BDC7;max-width:300px}#boot button{min-height:48px;padding:0 28px;border:0;border-radius:14px;background:#F4F5F7;color:#0E1013;font:600 16px system-ui,sans-serif}#boot small{color:#8B90A0;max-width:300px;overflow-wrap:anywhere}</style>
+<script>
+(function () {
+  var root = document.getElementById('root'), boot = document.getElementById('boot'), KEY = 'aimscor-boot', why = '', done = false;
+  var button = boot.querySelector('button');
+  function tries(v) { try { if (v !== undefined) sessionStorage.setItem(KEY, v); return Number(sessionStorage.getItem(KEY)) || 0; } catch (e) { return 9; } }
+  function again() {
+    // The kept app files may be the broken ones. The tournaments are in another store and stay.
+    var go = function () { location.reload(); };
+    setTimeout(go, 1500);
+    try { caches.delete('aimscor-app').then(go, go); } catch (e) { go(); }
+  }
+  function say(text) { boot.querySelector('p').textContent = text; boot.querySelector('small').textContent = why; button.hidden = false; }
+  function failed(e) {
+    if (done) return;
+    var r = e.reason || e.error, t = e.target;
+    why = String((r && r.message) || e.message || (t && t.src ? 'Could not load ' + t.src : r) || 'Unknown').split('\n')[0].slice(0, 200);
+    // A moment, so the app's own error screen can still come up.
+    setTimeout(function () {
+      if (done) return;
+      var n = tries();
+      if (n < 2) { tries(n + 1); again(); } else say('AimScor could not open. Check your internet and try again.');
+    }, 1000);
+  }
+  button.onclick = function () { tries(0); again(); };
+  addEventListener('error', function (e) { if (e.target === window || (e.target && e.target.tagName === 'SCRIPT')) failed(e); }, true);
+  addEventListener('unhandledrejection', failed);
+  var slow = setTimeout(function () { say('Still opening. The internet may be slow.'); }, 20000);
+  var seen = new MutationObserver(function () {
+    if (!root.firstElementChild) return;
+    done = true; seen.disconnect(); clearTimeout(slow); tries(0); boot.hidden = true;
+  });
+  seen.observe(root, { childList: true, subtree: true });
+})();
+</script>
+
   <script src="/app/_expo/static/js/web/__expo-metro-runtime-31174120e33e1fcb37f2731baf79183b.js" defer></script><script src="/app/_expo/static/js/web/__common-a0c93c2f15909559c5191ece534efc91.js" defer></script><script src="/app/_expo/static/js/web/index-9e78450508970a4a5aa66a09b21097f7.js" defer></script>
 </body>
 </html>
