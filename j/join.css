@@ -113,7 +113,8 @@ input.bad{border-color:var(--err);background:#1c1014}
 .popbox .btn+.btn{margin-top:10px}
 .pop.low{align-items:flex-end;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))}.pop.low .popbox{max-width:420px;text-align:left}.pop.low p{margin-bottom:14px}
 .btn.plain{background:none;color:var(--soft);font-weight:600;height:44px}.popbox .btn.plain{margin-top:6px}
-.togs{margin:14px 0 4px}.popbox .togs{margin:0 0 18px}.togs:empty{display:none}
+.togs{margin:14px 0 4px}
+.gets{margin:0 0 18px;padding-top:13px;border-top:1px solid var(--bd);overflow-wrap:anywhere}.gets b{display:block;font-size:15px;font-weight:600}.gets small{display:block;color:var(--mu);font-size:13px;margin-top:3px}
 .tog{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;padding:11px 0;border:0;border-top:1px solid var(--bd);background:none;color:var(--tx);font:inherit;text-align:left;cursor:pointer}
 .tog span{flex:1;min-width:0;overflow-wrap:anywhere}.tog b{display:block;font-size:15px;font-weight:600}.tog small{display:block;color:var(--mu);font-size:13px;margin-top:2px}
 .tog i{flex:none;position:relative;width:46px;height:28px;border-radius:14px;background:var(--hi);transition:background .15s}

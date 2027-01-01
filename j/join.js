@@ -694,8 +694,8 @@
     pushOn = false;
     if (!box) return;
     var kinds = [
-      { id: 'slot', title: 'My slot and match time', sub: 'Slot changes and messages about this event', on: true },
-      { id: 'new', title: 'New scrims from ' + (ev.org || ev.title || 'this organiser'), sub: 'At most 2 a day. Turn off any time.', on: true }];
+      { id: 'slot', title: 'IDP group and my slot', sub: 'Approved, slot changes, event messages' },
+      { id: 'new', title: 'New scrims from ' + (ev.org || ev.title || 'this organiser'), sub: 'At most 2 a day. Turn off any time.' }];
     var save = function (s, want) {
       return call('reg_alerts', { p_token: mine.token, p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth, p_slot: want.slot, p_new: want.new })
         .then(function (is) {
@@ -705,13 +705,16 @@
           rows(is);
         });
     };
-    var ask = function () { return PUSH.offer('Get alerts on this phone?', 'They come even when the browser is closed.', save, kinds); };
+    var ask = function () { return PUSH.offer('Allow notifications for the IDP group', (mine.status === 'confirmed' ? 'You get a message when your slot or match changes' : 'When your team is approved, you get a message that takes you to the IDP group') + ', even when the browser is closed.',
+      function (s) { return save(s, { slot: true, new: true }); }, { title: kinds[0].title, sub: kinds[0].sub, more: '+ ' + kinds[1].title + ', max 2 a day' }); };
     var button = function () {
-      box.innerHTML = '<button class="btn ghost" id="pushbtn" style="margin-top:14px">Get alerts on this phone</button>';
+      box.innerHTML = '<button class="btn ghost" id="pushbtn" style="margin-top:14px">Allow notifications for the IDP group</button>';
       $('#pushbtn').addEventListener('click', ask);
     };
     var rows = function (is) {
-      box.innerHTML = '<div class="togs"></div><p class="hint" id="pushmsg" role="alert" style="display:none"></p>';
+      box.innerHTML = '<div class="togs"></div><p class="hint" id="pushmsg" role="alert" style="display:none"></p>'
+        // The server already marks every message urgent; what a phone does to its browser only its owner can change.
+        + (/Android/.test(navigator.userAgent) ? '<p class="hint" id="battery">Battery saver on? Open phone Settings → Apps → your browser → Battery and choose Unrestricted (or No restrictions), so alerts come on time.</p>' : '');
       kinds.forEach(function (k) {
         var row = PUSH.toggle({ id: k.id, title: k.title, sub: k.sub, on: is[k.id] }, function (row) {
           var want = { slot: null, new: null };

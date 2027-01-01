@@ -46,20 +46,16 @@ window.aimscorPush = (function () {
     b.addEventListener('click', function () { row.set(!row.on); tap(row); });
     return row;
   }
-  /** The pop-up that offers it, with a switch for each kind of message (options: [{id, title, sub, on}]); save also gets
-   *  which are on. The browser's own question comes only after a tap on Allow. */
-  function offer(title, body, save, options) {
+  /** The pop-up that offers it, with what comes under it (what: {title, sub, more}, all of it read before the tap).
+   *  The browser's own question comes only after a tap on Allow. */
+  function offer(title, body, save, what) {
     return new Promise(function (done) {
       var o = document.createElement('div');
       o.className = 'pop low';
-      o.innerHTML = '<div class="popbox" role="dialog" aria-modal="true" aria-labelledby="pn"><h2 id="pn"></h2><p></p><div class="togs"></div><button class="btn" id="pyes">Allow</button><button class="btn plain" id="pno">Not now</button></div>';
+      o.innerHTML = '<div class="popbox" role="dialog" aria-modal="true" aria-labelledby="pn"><h2 id="pn"></h2><p></p><div class="gets"><b></b><small></small><small></small></div><button class="btn" id="pyes">Allow</button><button class="btn plain" id="pno">Not now</button></div>';
       o.querySelector('h2').textContent = title;
-      var p = o.querySelector('p'), yes = o.querySelector('#pyes'), no = o.querySelector('#pno'), rows = {};
-      var picked = function () { var r = {}; for (var k in rows) r[k] = rows[k].on; return r; };
-      (options || []).forEach(function (x) {
-        rows[x.id] = toggle(x, function () { yes.disabled = !Object.keys(rows).some(function (k) { return rows[k].on; }); });
-        o.querySelector('.togs').appendChild(rows[x.id].el);
-      });
+      var p = o.querySelector('p'), yes = o.querySelector('#pyes'), no = o.querySelector('#pno'), t = o.querySelectorAll('.gets > *');
+      if (what) { t[0].textContent = what.title; t[1].textContent = what.sub; t[2].textContent = what.more; }
       p.textContent = body;
       var close = function (on) { document.removeEventListener('keydown', esc); o.remove(); done(on); };
       var esc = function (e) { if (e.key === 'Escape') close(false); };
@@ -67,7 +63,7 @@ window.aimscorPush = (function () {
       no.addEventListener('click', function () { close(false); });
       yes.addEventListener('click', function () {
         yes.disabled = true;
-        turnOn(function (s) { return save(s, picked()); }).then(function () { close(true); }, function (e) { yes.disabled = false; p.textContent = e.message; p.style.color = 'var(--err)'; });
+        turnOn(save).then(function () { close(true); }, function (e) { yes.disabled = false; p.textContent = e.message; p.style.color = 'var(--err)'; });
       });
       document.body.appendChild(o);
       yes.focus();
