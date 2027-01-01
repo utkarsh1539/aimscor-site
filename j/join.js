@@ -641,10 +641,10 @@
     } else if (mine.status === 'pending' || mine.status === 'waiting') {
       h += '<p class="lockd">The IDP group appears here once the organiser approves your team.</p>';
     }
-    if (pushFits(mine)) h += '<button class="btn ghost" id="pushbtn" style="margin-top:14px">Notify me about my slot</button><p class="hint" id="pushmsg" style="display:none"></p>';
+    if (pushFits(mine)) h += '<div id="alerts"></div>';
     h += '</section><div class="ttl">' + esc(ev.title || '') + '</div>';
     app.innerHTML = h;
-    pushButton(ev, mine);
+    alerts(ev, mine);
     window.scrollTo(0, 0);
 
     var cp = $('#copylink');
@@ -687,25 +687,50 @@
   var PUSH = window.aimscorPush || { supported: function () { return false; }, worker: function () { return Promise.resolve(null); } }; // an old saved copy of the page has no push.js
   var pushOn = false, justRegistered = false;
   function pushFits(mine) { return !DEMO && PUSH.supported() && (mine.status === 'pending' || mine.status === 'waiting' || mine.status === 'confirmed'); }
-  function pushButton(ev, mine) {
-    var offer = justRegistered;
+  // Two kinds: what happens to this team, and the organiser's messages about new scrims (only after this phone said yes to them).
+  function alerts(ev, mine) {
+    var first = justRegistered, box = $('#alerts'), key = STORE + 'noslot-' + ev.code;
     justRegistered = false;
     pushOn = false;
-    var b = $('#pushbtn'), m = $('#pushmsg');
-    if (!b) return;
-    var save = function (s) { return call('reg_push_save', { p_token: mine.token, p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth }); };
-    var done = function () { pushOn = true; b.textContent = 'Notifications are on'; b.disabled = true; m.style.display = 'none'; };
-    b.addEventListener('click', function () {
-      b.disabled = true;
-      PUSH.turnOn(save).then(done, function (e) { b.disabled = false; m.textContent = e.message; m.style.display = ''; });
-    });
-    // Allowed before (for another team): this team is added without asking again.
-    if (Notification.permission === 'granted') return void PUSH.turnOn(save).then(done, function () {});
-    if (offer && Notification.permission === 'default') {
-      PUSH.offer(mine.status === 'confirmed' ? 'You are in! Get told about changes?' : 'Get told when you are approved?',
-        'Your phone shows a notification when the organiser of ' + (ev.title || 'this tournament') + (mine.status === 'confirmed' ? ' changes your slot.' : ' accepts your team, also when this page is closed.'), save)
-        .then(function (on) { if (on) done(); });
-    }
+    if (!box) return;
+    var kinds = [
+      { id: 'slot', title: 'My slot and match time', sub: 'Slot changes and messages about this event', on: true },
+      { id: 'new', title: 'New scrims from ' + (ev.org || ev.title || 'this organiser'), sub: 'At most 2 a day. Turn off any time.', on: true }];
+    var save = function (s, want) {
+      return call('reg_alerts', { p_token: mine.token, p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth, p_slot: want.slot, p_new: want.new })
+        .then(function (is) {
+          // Remembered, so that opening the page does not switch it on again.
+          try { if (is.slot) localStorage.removeItem(key); else localStorage.setItem(key, '1'); } catch (e) { /* private window */ }
+          pushOn = is.slot;
+          rows(is);
+        });
+    };
+    var ask = function () { return PUSH.offer('Get alerts on this phone?', 'They come even when the browser is closed.', save, kinds); };
+    var button = function () {
+      box.innerHTML = '<button class="btn ghost" id="pushbtn" style="margin-top:14px">Get alerts on this phone</button>';
+      $('#pushbtn').addEventListener('click', ask);
+    };
+    var rows = function (is) {
+      box.innerHTML = '<div class="togs"></div><p class="hint" id="pushmsg" role="alert" style="display:none"></p>';
+      kinds.forEach(function (k) {
+        var row = PUSH.toggle({ id: k.id, title: k.title, sub: k.sub, on: is[k.id] }, function (row) {
+          var want = { slot: null, new: null };
+          want[k.id] = row.on;
+          row.el.disabled = true;
+          PUSH.turnOn(function (s) { return save(s, want); }).catch(function (e) {
+            row.el.disabled = false; row.set(!row.on);
+            $('#pushmsg').textContent = e.message; $('#pushmsg').style.display = '';
+          });
+        });
+        box.firstChild.appendChild(row.el);
+      });
+    };
+    button();
+    if (Notification.permission !== 'granted') { if (first && Notification.permission === 'default') ask(); return; }
+    // Allowed before (for another team): this team's own alerts are added without asking again, unless they were switched off here.
+    var off = false;
+    try { off = !!localStorage.getItem(key); } catch (e) { /* private window */ }
+    PUSH.turnOn(function (s) { return save(s, { slot: off ? null : true, new: null }); }).catch(function () {});
   }
 
   function notifyApproved(title, body, url) {
@@ -744,7 +769,12 @@
 
   var code = (Q.get('e') || '').trim().toLowerCase();
   var token = Q.get('t');
-  if (token && !code) {
+  var stop = Q.get('stop');
+  if (stop) { // "Stop these" on an organiser's message
+    call('reg_unfollow', { p_id: stop }).then(function () {
+      app.innerHTML = '<div class="win"><div class="ic">✓</div><h1>Stopped. This organiser’s messages about new scrims no longer come to this phone.</h1><a class="btn ghost" href="?e=' + encodeURIComponent(code) + '">Open the registration</a></div>';
+    }).catch(function (e) { app.innerHTML = '<div class="win"><div class="ic no">!</div><h1>' + esc(says(e)) + '</h1></div>'; });
+  } else if (token && !code) {
     call('reg_mine', { p_token: token }).then(function (m) {
       if (!m) throw new Error('not_found');
       remember(m.code, token);
