@@ -83,7 +83,7 @@
   const label = () => { const n = names(text).length, ask = page.approve; return busy ? (ask ? 'Sending…' : 'Adding…') : n ? `${ask ? 'Send' : 'Add'} ${count(n)}${ask ? ' for approval' : ''}` : ask ? 'Send for approval' : 'Add teams'; };
   const ready = () => !busy && !!org.trim() && !!names(text).length;
   // What became of a team this link sent.
-  const STATE = { pending: ['wait', 'Waiting for approval'], waiting: ['wait', 'On the waiting list'], confirmed: ['yes', 'Confirmed'], rejected: ['off', 'Declined'] };
+  const STATE = { pending: ['wait', 'Waiting for approval'], waiting: ['wait', 'On the waiting list'], confirmed: ['yes', 'Confirmed'], rejected: ['off', 'Slot full'] };
 
   function draw() {
     const s = page.sessions[cur], free = s.free, r = result, looks = s.slots ? AimGfx.designs(s.slots.length) : [], own = s.teams || [];
